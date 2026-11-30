@@ -39,7 +39,8 @@ These are separate deterministic treatments of the same labeled synthetic price 
 | Next.js production build | PASS after replacing the remote fonts. The first attempt failed at JetBrains Mono stylesheet resolution. |
 | Release-style Next.js static export | PASS via the CI entry point and `npm run export` after declaring the entry point’s missing `cross-env` dependency. Verified both font notices in the exported bundle. |
 | Private HTTPS staging in Chromium | PASS — authenticated iPhone-size viewports, imported synthetic XAUUSD chart, and existing replay. |
-| Hosted CI | Awaiting branch workflow verification. |
+| Python wheel and source distribution | PASS — built both locally and verified that the wheel includes the engine, static frontend and font notices. Installed-wheel profile command passed with a writable temporary configuration directory. The sandbox blocks writes to the default home configuration directory. |
+| Hosted CI | PASS — API, web and Linux WebKit jobs succeeded for implementation commit `c8882d3ec325b5699c5931ba0613522041f8893c`. The web job runs both production build modes. WebKit checks the sandbox and private HTTPS mobile staging. [Development checks](https://github.com/gudmikael-ui/Mimir-Quant-Lab/actions/runs/46504206100) |
 | Physical iPhone Safari | UNVERIFIED — a physical device was unavailable. |
 
 ## Remaining gates
