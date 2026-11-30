@@ -1,0 +1,33 @@
+{
+  "fixture": "Synthetic quotes. Expected account values calculated independently using the formulas in EXECUTION_MODEL.md.",
+  "partial_long": {
+    "quotes": [
+      ["2024-03-25T23:59:56Z", "99", "100"],
+      ["2024-03-25T23:59:57Z", "100", "101"],
+      ["2024-03-25T23:59:58Z", "101", "102"],
+      ["2024-03-25T23:59:59Z", "105", "106"],
+      ["2024-03-26T00:00:00Z", "107", "108"],
+      ["2024-03-26T00:00:01Z", "108", "109"]
+    ],
+    "basis": "Contract ×1; 10× leverage; USD 0.10 slippage; fees USD 0.10 + 10 bps; max 0.5 lots/quote; 100 bps nightly long financing.",
+    "fills": [
+      {"kind": "entry", "lots": "0.5", "price_usd": "101.1", "commission": "0.15", "balance": "99.85", "used_margin": "5.06", "reserved_margin": "5.16"},
+      {"kind": "entry", "lots": "0.5", "price_usd": "102.1", "commission": "0.15", "balance": "99.7", "used_margin": "10.17"},
+      {"kind": "exit", "lots": "0.25", "price_usd": "104.9", "commission": "0.13", "gross_pnl": "0.95", "balance": "100.52", "unrealized_pnl": "2.42"},
+      {"kind": "exit", "lots": "0.5", "price_usd": "106.9", "commission": "0.15", "gross_pnl": "2.65", "balance": "102.22"},
+      {"kind": "exit", "lots": "0.25", "price_usd": "107.9", "commission": "0.13", "gross_pnl": "1.45", "balance": "103.54"}
+    ],
+    "final": {"balance": "103.54", "equity": "103.54", "gross_realized_pnl": "5.05", "commission_total": "0.71", "financing_total": "0.8", "used_margin": "0", "reserved_margin": "0"}
+  },
+  "comparison": {
+    "quotes": [
+      ["2024-03-25T08:00:00Z", "100", "101"],
+      ["2024-03-25T08:00:01Z", "103", "104"],
+      ["2024-03-25T08:00:02Z", "110", "111"]
+    ],
+    "initial": 1000,
+    "legacy_python_pnl": 10,
+    "legacy_typescript_balance": 1006.9073,
+    "canonical_balance": "1005.39"
+  }
+}

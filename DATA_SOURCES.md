@@ -51,3 +51,7 @@ vibe-trade market-data bars DATASET_ID --timeframe 1H --session london \
 ```
 
 Use `--synthetic` for test data and omit the snapshot argument for the latest imported version. The browser provides a limited chart window and venue bid display. Use the CLI and private API for exact bid and ask OHLC, quote counts and quality flags. See [PHASE_2A_REPORT.md](PHASE_2A_REPORT.md) for storage and validation details.
+
+## Phase 2B recheck
+
+On 30 November 2026, official Dukascopy historical-data and legal pages and the datafeed host again returned proxy CONNECT 403. The HistData download page also returned proxy CONNECT 403. There was no authorized genuine quote sample to validate, and no network controls were bypassed. An explicitly permitted operator export with paired bid/ask remains the viable alternative, conditional on source rights and the file's actual properties. Confirm coverage and continuity, venue, timestamp/sequence semantics, precision and permission before ingesting such an export. Gold benchmark observations and gold futures are unsuitable as substitute execution tape. Phase 2B tests only use labeled synthetic quote tapes.
