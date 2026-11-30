@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import { useStore } from "@/store/useStore";
-import { processBar } from "@/lib/playground/replayEngine";
 
 /**
  * Drives the bar-by-bar replay loop. Runs only when appMode === 'playground'
@@ -46,34 +45,7 @@ export function usePlaygroundReplay() {
       const bar = data[nextIdx];
       if (!bar) return;
 
-      // Run matching engine
-      const update = processBar(
-        {
-          positions: state.positions,
-          orders: state.perpOrders,
-          balance: state.demoWallet.balance,
-        },
-        bar,
-        nextIdx
-      );
-
-      // Apply state updates
-      state.setPositions(update.positions);
-      state.setPerpOrders(update.orders);
-      if (update.balance !== state.demoWallet.balance) {
-        state.adjustWalletBalance(update.balance - state.demoWallet.balance);
-      }
-      for (const t of update.closedTrades) {
-        state.addClosedTrade(t);
-      }
-
-      // Track equity history (balance + unrealized PnL)
-      const equity =
-        update.balance + update.positions.reduce((a, p) => a + p.unrealizedPnl, 0);
-      state.pushWalletEquity(nextIdx, equity);
-
-      // Advance bar cursor
-      state.setReplayBarIndex(nextIdx);
+      state.advanceReplayBar(bar, nextIdx);
     };
 
     if (interval === 0) {

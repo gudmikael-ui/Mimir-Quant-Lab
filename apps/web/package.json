@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "export": "cross-env EXPORT=1 next build"
+    "export": "cross-env EXPORT=1 next build",
+    "test": "tsx --test src/lib/playground/replayEngine.test.ts"
   },
   "dependencies": {
     "@xyflow/react": "^12.10.2",
@@ -30,6 +31,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.1",
     "tailwindcss": "^4",
+    "tsx": "4.23.15",
     "typescript": "^5"
   }
 }

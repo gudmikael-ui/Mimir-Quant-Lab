@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { canQueueOrder, closePositionManual, processBar } from '@/lib/playground/replayEngine';
 import type {
   OHLCBar,
   Dataset,
@@ -352,26 +353,21 @@ interface AppState {
 
   demoWallet: import('@/types').DemoWallet;
   resetWallet: (amount?: number) => void;
-  adjustWalletBalance: (delta: number) => void;
+  advanceReplayBar: (bar: import("@/types").OHLCBar, index: number) => void;
 
   positions: import('@/types').Position[];
-  setPositions: (positions: import('@/types').Position[]) => void;
-  addPosition: (position: import('@/types').Position) => void;
   updatePosition: (id: string, patch: Partial<import('@/types').Position>) => void;
-  removePosition: (id: string) => void;
+  closePlaygroundPosition: (id: string, price: number, time: number) => void;
 
   perpOrders: import('@/types').PerpOrder[];
-  setPerpOrders: (orders: import('@/types').PerpOrder[]) => void;
   addPerpOrder: (order: import('@/types').PerpOrder) => void;
   cancelPerpOrder: (id: string) => void;
   removePerpOrder: (id: string) => void;
 
   closedTrades: import('@/types').PlaygroundTrade[];
-  addClosedTrade: (trade: import('@/types').PlaygroundTrade) => void;
   clearClosedTrades: () => void;
 
   walletEquityHistory: { barIdx: number; equity: number }[];
-  pushWalletEquity: (barIdx: number, equity: number) => void;
   clearWalletEquityHistory: () => void;
 
   // ===== Simulation Mode (Multi-Agent Debate) =====
@@ -1261,19 +1257,51 @@ export const useStore = create<AppState>((set, get) => ({
       closedTrades: [],
       walletEquityHistory: [],
     }),
-  adjustWalletBalance: (delta) =>
-    set((s) => ({ demoWallet: { ...s.demoWallet, balance: s.demoWallet.balance + delta } })),
+  advanceReplayBar: (bar, index) =>
+    set((s) => {
+      if (index !== s.playgroundReplay.currentBarIndex + 1) return s;
+      const update = processBar({
+        positions: s.positions, orders: s.perpOrders, balance: s.demoWallet.balance,
+      }, bar, index);
+      const equity = update.balance + update.positions.reduce((sum, p) => sum + p.unrealizedPnl, 0);
+      return {
+        positions: update.positions,
+        perpOrders: update.orders,
+        demoWallet: { ...s.demoWallet, balance: update.balance },
+        closedTrades: [...s.closedTrades, ...update.closedTrades],
+        walletEquityHistory: [...s.walletEquityHistory, { barIdx: index, equity }],
+        playgroundReplay: { ...s.playgroundReplay, currentBarIndex: index },
+      };
+    }),
 
   positions: [],
-  setPositions: (positions) => set({ positions }),
-  addPosition: (position) => set((s) => ({ positions: [...s.positions, position] })),
   updatePosition: (id, patch) =>
     set((s) => ({ positions: s.positions.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
-  removePosition: (id) => set((s) => ({ positions: s.positions.filter((p) => p.id !== id) })),
+  closePlaygroundPosition: (id, price, time) =>
+    set((s) => {
+      const position = s.positions.find((p) => p.id === id);
+      if (!position) return s;
+      const settlement = closePositionManual(position, price, time);
+      if (!settlement) return s;
+      const balance = s.demoWallet.balance + settlement.balanceDelta;
+      const positions = s.positions.filter((p) => p.id !== id);
+      const barIdx = s.playgroundReplay.currentBarIndex;
+      const equity = balance + positions.reduce((sum, p) => sum + p.unrealizedPnl, 0);
+      const history = s.walletEquityHistory;
+      const prior = history.at(-1)?.barIdx === barIdx ? history.slice(0, -1) : history;
+      return {
+        positions,
+        closedTrades: [...s.closedTrades, settlement.trade],
+        demoWallet: { ...s.demoWallet, balance },
+        walletEquityHistory: [...prior, { barIdx, equity }],
+      };
+    }),
 
   perpOrders: [],
-  setPerpOrders: (orders) => set({ perpOrders: orders }),
-  addPerpOrder: (order) => set((s) => ({ perpOrders: [...s.perpOrders, order] })),
+  addPerpOrder: (order) =>
+    set((s) => canQueueOrder({
+      positions: s.positions, orders: s.perpOrders, balance: s.demoWallet.balance,
+    }, order) ? { perpOrders: [...s.perpOrders, order] } : s),
   cancelPerpOrder: (id) =>
     set((s) => ({
       perpOrders: s.perpOrders.map((o) => (o.id === id ? { ...o, status: 'cancelled' as const } : o)),
@@ -1281,12 +1309,9 @@ export const useStore = create<AppState>((set, get) => ({
   removePerpOrder: (id) => set((s) => ({ perpOrders: s.perpOrders.filter((o) => o.id !== id) })),
 
   closedTrades: [],
-  addClosedTrade: (trade) => set((s) => ({ closedTrades: [...s.closedTrades, trade] })),
   clearClosedTrades: () => set({ closedTrades: [] }),
 
   walletEquityHistory: [],
-  pushWalletEquity: (barIdx, equity) =>
-    set((s) => ({ walletEquityHistory: [...s.walletEquityHistory, { barIdx, equity }] })),
   clearWalletEquityHistory: () => set({ walletEquityHistory: [] }),
 
   // ===== Simulation Mode (Multi-Agent Debate) =====

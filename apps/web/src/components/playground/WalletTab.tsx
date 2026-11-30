@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { computeFees } from "@/lib/playground/liquidation";
 import { useStore } from "@/store/useStore";
 
 export function WalletTab() {
@@ -20,7 +21,8 @@ export function WalletTab() {
   const losses = closedTrades.filter((t) => t.pnl <= 0).length;
   const winRate = closedTrades.length > 0 ? (wins / closedTrades.length) * 100 : 0;
   const realizedPnl = closedTrades.reduce((a, t) => a + t.pnl, 0);
-  const totalFees = closedTrades.reduce((a, t) => a + t.fees, 0);
+  const totalFees = closedTrades.reduce((a, t) => a + t.fees, 0)
+    + positions.reduce((a, p) => a + computeFees(p.size), 0);
 
   const sparklinePath = useMemo(() => {
     if (equityHistory.length < 2) return "";

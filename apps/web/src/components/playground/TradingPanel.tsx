@@ -1,13 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useStore } from "@/store/useStore";
 import {
   computeLiquidationPrice,
   computeRequiredMargin,
   computeFees,
 } from "@/lib/playground/liquidation";
-import { closePositionManual } from "@/lib/playground/replayEngine";
+import { canQueueOrder, freeMargin } from "@/lib/playground/replayEngine";
 import type { PerpOrder, PositionSide, OrderType } from "@/types";
 
 export function TradingPanel() {
@@ -16,10 +16,9 @@ export function TradingPanel() {
   const idx = useStore((s) => s.playgroundReplay.currentBarIndex);
   const wallet = useStore((s) => s.demoWallet);
   const positions = useStore((s) => s.positions);
+  const orders = useStore((s) => s.perpOrders);
   const addPerpOrder = useStore((s) => s.addPerpOrder);
-  const removePosition = useStore((s) => s.removePosition);
-  const addClosedTrade = useStore((s) => s.addClosedTrade);
-  const adjustWalletBalance = useStore((s) => s.adjustWalletBalance);
+  const closePosition = useStore((s) => s.closePlaygroundPosition);
   const resetWallet = useStore((s) => s.resetWallet);
 
   const currentBar = chartData?.[idx];
@@ -37,46 +36,39 @@ export function TradingPanel() {
   const marginUsed = positions.reduce((acc, p) => acc + p.margin, 0);
   const unrealized = positions.reduce((acc, p) => acc + p.unrealizedPnl, 0);
   const equity = wallet.balance + unrealized;
-  const freeMargin = Math.max(0, wallet.balance - marginUsed);
+  const account = { positions, orders, balance: wallet.balance };
+  const available = freeMargin(account);
 
   const requiredMargin = computeRequiredMargin(sizeUsd, leverage);
   const fee = computeFees(sizeUsd);
   const estLiq = currentPrice > 0 ? computeLiquidationPrice(side, currentPrice, leverage) : 0;
 
-  const canSubmit =
-    currentPrice > 0 && sizeUsd > 0 && leverage > 0 && freeMargin >= requiredMargin + fee;
+  const order: PerpOrder = {
+    id: "",
+    type: orderType,
+    side,
+    size: sizeUsd,
+    leverage,
+    limitPrice: orderType === "limit" ? Number(limitPrice) : undefined,
+    takeProfit: tp === "" ? undefined : Number(tp),
+    stopLoss: sl === "" ? undefined : Number(sl),
+    reduceOnly,
+    status: "pending",
+    createdAtBarIdx: idx,
+  };
+  const canSubmit = currentPrice > 0 && canQueueOrder(account, order);
 
   const submit = () => {
-    if (!canSubmit) return;
-    const order: PerpOrder = {
-      id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      type: orderType,
-      side,
-      size: sizeUsd,
-      leverage,
-      limitPrice: orderType === "limit" ? Number(limitPrice) : undefined,
-      takeProfit: tp === "" ? undefined : Number(tp),
-      stopLoss: sl === "" ? undefined : Number(sl),
-      reduceOnly,
-      status: "pending",
-      createdAtBarIdx: idx,
-    };
-    addPerpOrder(order);
+    if (canSubmit) addPerpOrder({ ...order, id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` });
   };
 
   const quickSize = (pct: number) => {
-    const usd = Math.floor(freeMargin * leverage * pct);
+    const usd = Math.floor(available * pct / (1 / leverage + computeFees(1)));
     setSizeUsd(Math.max(1, usd));
   };
 
   const closePos = (posId: string) => {
-    const pos = positions.find((p) => p.id === posId);
-    if (!pos || !currentBar) return;
-    const barTime = typeof currentBar.time === "string" ? Number(currentBar.time) : currentBar.time;
-    const trade = closePositionManual(pos, currentPrice, barTime);
-    addClosedTrade(trade);
-    adjustWalletBalance(pos.margin + trade.pnl - trade.fees);
-    removePosition(posId);
+    if (currentBar) closePosition(posId, currentPrice, Number(currentBar.time));
   };
 
   const sideColor = side === "long" ? "var(--success)" : "var(--danger)";
@@ -111,7 +103,7 @@ export function TradingPanel() {
             color={unrealized >= 0 ? "var(--success)" : "var(--danger)"}
           />
           <Stat label="Margin" value={`$${marginUsed.toFixed(2)}`} />
-          <Stat label="Free" value={`$${freeMargin.toFixed(2)}`} />
+          <Stat label="Free" value={`$${available.toFixed(2)}`} />
         </div>
       </div>
 

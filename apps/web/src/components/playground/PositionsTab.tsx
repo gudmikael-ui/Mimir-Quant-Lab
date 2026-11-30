@@ -1,29 +1,20 @@
 "use client";
 
 import { useStore } from "@/store/useStore";
-import { closePositionManual } from "@/lib/playground/replayEngine";
 
 export function PositionsTab() {
   const positions = useStore((s) => s.positions);
   const activeId = useStore((s) => s.activeDataset);
   const chartData = useStore((s) => (activeId ? s.datasetChartData[activeId] : null));
   const idx = useStore((s) => s.playgroundReplay.currentBarIndex);
-  const removePosition = useStore((s) => s.removePosition);
-  const addClosedTrade = useStore((s) => s.addClosedTrade);
-  const adjustWalletBalance = useStore((s) => s.adjustWalletBalance);
+  const closePosition = useStore((s) => s.closePlaygroundPosition);
   const updatePosition = useStore((s) => s.updatePosition);
 
   const bar = chartData?.[idx];
   const currentPrice = bar?.close ?? 0;
 
   const closePos = (posId: string) => {
-    const pos = positions.find((p) => p.id === posId);
-    if (!pos || !bar) return;
-    const barTime = typeof bar.time === "string" ? Number(bar.time) : bar.time;
-    const trade = closePositionManual(pos, currentPrice, barTime);
-    addClosedTrade(trade);
-    adjustWalletBalance(pos.margin + trade.pnl - trade.fees);
-    removePosition(posId);
+    if (bar) closePosition(posId, currentPrice, Number(bar.time));
   };
 
   if (positions.length === 0) {

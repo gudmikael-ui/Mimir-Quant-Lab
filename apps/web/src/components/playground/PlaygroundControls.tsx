@@ -9,6 +9,7 @@ export function PlaygroundControls() {
   const replay = useStore((s) => s.playgroundReplay);
   const setPlaying = useStore((s) => s.setReplayPlaying);
   const setSpeed = useStore((s) => s.setReplaySpeed);
+  const advanceBar = useStore((s) => s.advanceReplayBar);
   const setBarIndex = useStore((s) => s.setReplayBarIndex);
   const resetReplay = useStore((s) => s.resetReplay);
   const resetWallet = useStore((s) => s.resetWallet);
@@ -27,7 +28,8 @@ export function PlaygroundControls() {
     : "—";
 
   const handleStep = () => {
-    if (idx < total - 1) setBarIndex(idx + 1);
+    const nextBar = chartData?.[idx + 1];
+    if (idx < total - 1 && nextBar) advanceBar(nextBar, idx + 1);
   };
 
   const handleRestart = () => {
