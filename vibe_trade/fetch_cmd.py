@@ -2,9 +2,7 @@
 `vibe-trade fetch <SYMBOL> <INTERVAL>` — CLI wrapper around
 `core.data.fetcher.fetch()`.
 
-Reuses the same fetcher the web UI and the data_fetcher skill use, so every
-alias ("gold" → GC=F), time-period conversion ("last 30 days" → N bars),
-and provider auto-detection works identically from the terminal.
+Uses the same instrument resolver as the API and chat.
 """
 
 from __future__ import annotations
@@ -35,19 +33,9 @@ def run_fetch(
                 sys.path.insert(0, str(parent))
             break
 
-    from core.data.fetcher import fetch, _NAME_ALIASES
+    from core.data.fetcher import fetch, resolve_symbol
 
-    # Route plain-English names through the alias map so `vibe-trade fetch
-    # gold 1d` picks up the COMEX gold futures symbol (GC=F) instead of the
-    # Barrick Gold mining stock (GOLD), and "oil" / "silver" / "xauusd" etc.
-    # resolve to their yfinance equivalents.
-    resolved = symbol
-    lower = symbol.strip().lower()
-    if lower in _NAME_ALIASES:
-        resolved = _NAME_ALIASES[lower]
-        console.print(
-            f"[dim]Alias[/dim] [cyan]{symbol}[/cyan] → [bold]{resolved}[/bold]"
-        )
+    resolved = resolve_symbol(symbol)
 
     with console.status(f"[cyan]Fetching {resolved} {interval}...[/cyan]"):
         try:
@@ -75,6 +63,12 @@ def run_fetch(
         f"  [dim]Range:[/dim] {meta['startDate'][:19]} → {meta['endDate'][:19]}"
     )
 
+    if meta.get("quoteData"):
+        quote_data = meta["quoteData"]
+        console.print(f"Venue: {quote_data['venue']}. This chart uses venue bid prices.")
+        for warning in quote_data["warnings"]:
+            console.print(warning)
+
     if output:
         out_path = Path(output)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -82,7 +76,7 @@ def run_fetch(
             writer = csv.writer(f)
             writer.writerow(["time", "open", "high", "low", "close", "volume"])
             for b in bars:
-                writer.writerow([b["time"], b["open"], b["high"], b["low"], b["close"], b.get("volume", 0)])
+                writer.writerow([b["time"], b["open"], b["high"], b["low"], b["close"], b.get("volume", "")])
         console.print(f"[green]✓ Wrote[/green] {out_path} ({len(bars)} rows)")
         return
 
@@ -98,13 +92,14 @@ def run_fetch(
     def _row(b):
         from datetime import datetime, timezone
         ts = datetime.fromtimestamp(int(b["time"]), tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+        decimals = meta.get("quoteData", {}).get("precision", 2)
         return (
             ts,
-            f"{b['open']:.2f}",
-            f"{b['high']:.2f}",
-            f"{b['low']:.2f}",
-            f"{b['close']:.2f}",
-            f"{b.get('volume', 0):.2f}",
+            f"{b['open']:.{decimals}f}",
+            f"{b['high']:.{decimals}f}",
+            f"{b['low']:.{decimals}f}",
+            f"{b['close']:.{decimals}f}",
+            f"{b['volume']:.2f}" if "volume" in b else "—",
         )
 
     preview = bars[:5] + ([{"time": "...", "open": 0, "high": 0, "low": 0, "close": 0, "volume": 0}] if len(bars) > 10 else []) + bars[-5:] if len(bars) > 10 else bars

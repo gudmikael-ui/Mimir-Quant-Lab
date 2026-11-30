@@ -80,6 +80,7 @@ jobs:
         env:
           MIMIR_TEST_BROWSER: webkit
           MIMIR_STAGING_URL: https://127.0.0.1:18787
+          MIMIR_STAGING_EXPECT_QUOTES: "1"
         run: |
           stage=$(mktemp -d)
           export MIMIR_STAGING_TOKEN
@@ -87,6 +88,12 @@ jobs:
           export MIMIR_API_TOKEN="$MIMIR_STAGING_TOKEN"
           export VIBE_TRADE_CONFIG_DIR="$stage/config"
           export VIBE_TRADE_FRONTEND_DIR="$PWD/out"
+          export MIMIR_MARKET_DATA_DIR="$stage/market-data"
+          (
+            cd ../..
+            .venv/bin/python -m vibe_trade market-data import tests/fixtures/xauusd_synthetic.csv \
+              --source Fixture --venue "Synthetic lab" --source-ref offline-ci --precision 3 --synthetic
+          )
           openssl req -quiet -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
             -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
             -keyout "$stage/key.pem" -out "$stage/cert.pem"

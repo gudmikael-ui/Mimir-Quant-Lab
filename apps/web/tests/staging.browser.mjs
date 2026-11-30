@@ -45,6 +45,21 @@ test("private mobile staging keeps key controls visible and the token in memory"
       assert.equal(await page.evaluate((value) =>
         [document.cookie, JSON.stringify(localStorage), JSON.stringify(sessionStorage), location.href]
           .some((source) => source.includes(value)), token), false);
+      if (process.env.MIMIR_STAGING_EXPECT_QUOTES === "1" && device === "iPhone SE") {
+        await page.getByTitle("Show sidebar").last().tap();
+        await page.getByTitle("Add", { exact: true }).tap();
+        await page.getByRole("button", { name: /^Dataset/ }).tap();
+        await page.getByLabel("Timeframe").selectOption("5m");
+        await page.getByLabel("Session").selectOption("london");
+        await page.getByRole("button", { name: /XAUUSD · Fixture \/ Synthetic lab/ }).tap();
+        await page.getByRole("button", { name: "Close sidebar", exact: true }).tap();
+        await page.getByText(/5m · london · Fixture \/ Synthetic lab bid/).waitFor();
+        await page.getByTitle("Show sidebar").last().tap();
+        await page.getByTitle("Add", { exact: true }).tap();
+        await page.getByRole("button", { name: /^Dataset/ }).tap();
+        await page.getByText(/Synthetic fixture only/).waitFor();
+        await page.getByText(/Trading212 execution prices/).waitFor();
+      }
       await page.reload();
       await page.getByRole("button", { name: "Unlock API" }).waitFor();
       await page.close();

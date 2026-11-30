@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional
 
+from core.data.instruments import gold_fetch_intent, gold_in_message
 from core.agents.llm_client import chat_completion, is_available as llm_available
 from core.skill_registry import skill_registry
 
@@ -165,6 +166,10 @@ def plan(
       - The LLM response can't be parsed
       - The plan references no valid skill ids
     """
+    if gold_fetch_intent(message) and (not available_skills or "data_fetcher" in available_skills):
+        return [{"skill": "data_fetcher", "message": message.strip(),
+                 "rationale": "Preserve the requested gold instrument.", "context": {}}]
+
     if not llm_available():
         return []
 
@@ -218,6 +223,11 @@ def plan(
         msg = step.get("message")
         if skill_id not in valid_ids or not isinstance(msg, str) or not msg.strip():
             continue
+
+        if skill_id == "data_fetcher":
+            planned_gold = gold_in_message(msg)
+            if planned_gold and planned_gold != gold_in_message(message):
+                continue
 
         # Post-hoc validation: the LLM planner sometimes emits a
         # data_fetcher step even when the user's message doesn't

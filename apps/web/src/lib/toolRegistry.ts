@@ -205,7 +205,7 @@ const executors: Record<string, ToolExecutor> = {
       source: string;
       interval: string;
       bars: Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
-      metadata: { rows: number; startDate: string; endDate: string; symbol: string; nativeTimeframe: string };
+      metadata: import("@/lib/api").FetchedDataset["metadata"];
     };
     if (!Array.isArray(ds.bars) || ds.bars.length === 0) {
       console.warn(`[skill:${ctx.skillId}] data.dataset.add: bars array missing or empty`);
@@ -234,6 +234,8 @@ const executors: Record<string, ToolExecutor> = {
         endDate: ds.metadata.endDate,
         symbol: ds.symbol,
         nativeTimeframe: ds.metadata.nativeTimeframe,
+        chartTimeframe: ds.metadata.quoteData?.timeframe,
+        quoteData: ds.metadata.quoteData,
       },
     };
 
@@ -262,6 +264,7 @@ const executors: Record<string, ToolExecutor> = {
           startDate: ds.metadata.startDate,
           endDate: ds.metadata.endDate,
           filename: dataset.name,
+          quoteData: dataset.metadata.quoteData,
         })
           .then(() => useStore.getState().markSynced(id))
           .catch((e) => console.warn(`[skill:${ctx.skillId}] dataset backend sync failed:`, e));

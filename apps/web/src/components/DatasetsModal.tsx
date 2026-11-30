@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { hasPrivateApiAccess, listQuoteFeeds, loadQuoteBars } from "@/lib/api";
+import type { QuoteFeed } from "@/types";
 import { useStore } from "@/store/useStore";
 import { FileUpload } from "./FileUpload";
 
@@ -12,6 +15,59 @@ export function DatasetsModal({ open, onClose }: Props) {
   const datasets = useStore((s) => s.datasets);
   const activeDataset = useStore((s) => s.activeDataset);
   const setActiveDataset = useStore((s) => s.setActiveDataset);
+
+  const [feeds, setFeeds] = useState<QuoteFeed[]>([]);
+  const [timeframe, setTimeframe] = useState("1m");
+  const [session, setSession] = useState("all");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const unlocked = hasPrivateApiAccess();
+
+  useEffect(() => {
+    if (!open || !unlocked) return;
+    let cancelled = false;
+    listQuoteFeeds()
+      .then((result) => { if (!cancelled) { setFeeds(result); setError(""); } })
+      .catch((failure: Error) => { if (!cancelled) setError(failure.message); });
+    return () => { cancelled = true; };
+  }, [open, unlocked]);
+
+  async function showFeed(feed: QuoteFeed) {
+    setPending(true);
+    setError("");
+    try {
+      const result = await loadQuoteBars(feed.id, timeframe, session);
+      if (!result.bars.length) {
+        setError(result.warnings.join(" ") || "No quotes match those settings.");
+        return;
+      }
+      const quoteData = { ...result.dataset, timeframe: result.timeframe, session: result.session, warnings: result.warnings };
+      const id = `${feed.id}-${quoteData.dataset_sha256}-${result.timeframe}-${result.session}`;
+      const state = useStore.getState();
+      if (state.datasets.some((item) => item.id === id)) {
+        state.setActiveDataset(id);
+      } else {
+        state.addDataset({
+          id,
+          name: `XAUUSD · ${feed.venue} (bid)`,
+          metadata: {
+            symbol: "XAUUSD",
+            rows: result.bars.length,
+            startDate: new Date(Number(result.bars[0].time) * 1000).toISOString(),
+            endDate: new Date(Number(result.bars.at(-1)!.time) * 1000).toISOString(),
+            nativeTimeframe: result.timeframe,
+            chartTimeframe: result.timeframe,
+            quoteData,
+          },
+        }, result.bars, result.bars);
+      }
+      onClose();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not open imported quotes.");
+    } finally {
+      setPending(false);
+    }
+  }
 
   if (!open) return null;
 
@@ -52,6 +108,43 @@ export function DatasetsModal({ open, onClose }: Props) {
             <FileUpload />
           </div>
 
+          <section className="space-y-2 text-xs text-[var(--text-secondary)]">
+            <h3 className="font-semibold text-[var(--text-primary)]">XAUUSD quote library</h3>
+            {!unlocked ? <p>Unlock API to view imported feeds.</p> : feeds.length === 0 ? (
+              <p>No imported feeds. The workspace owner can import authorized quotes with the market-data CLI.</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label>Timeframe{" "}
+                    <select value={timeframe} onChange={(event) => setTimeframe(event.target.value)}
+                      className="rounded border border-[var(--border)] bg-[var(--surface)] p-1 text-base sm:text-xs">
+                      {["1m", "5m", "15m", "30m", "1h", "4h", "1d"].map((frame) =>
+                        <option key={frame}>{frame}</option>)}
+                    </select>
+                  </label>
+                  <label>Session{" "}
+                    <select value={session} onChange={(event) => setSession(event.target.value)}
+                      className="rounded border border-[var(--border)] bg-[var(--surface)] p-1 text-base sm:text-xs">
+                      <option value="all">All</option>
+                      <option value="london">London</option>
+                      <option value="new-york">New York</option>
+                    </select>
+                  </label>
+                </div>
+                <p>Venue bid charts are separate from Trading212 execution prices.</p>
+                {feeds.map((feed) => (
+                  <button key={feed.id} type="button" disabled={pending} onClick={() => void showFeed(feed)}
+                    className="block w-full break-words rounded border border-[var(--border)] p-2 text-left">
+                    <strong>XAUUSD · {feed.source} / {feed.venue}</strong>
+                    <span className="block">{feed.start.slice(0, 10)} to {feed.end.slice(0, 10)} UTC · {feed.quote_count.toLocaleString()} quotes</span>
+                    {feed.synthetic && <span className="block">Synthetic fixture</span>}
+                  </button>
+                ))}
+              </>
+            )}
+            {error && <p role="alert" className="break-words">{error}</p>}
+          </section>
+
           {/* Divider */}
           <div className="h-px" style={{ background: "var(--border)" }} />
 
@@ -88,6 +181,13 @@ export function DatasetsModal({ open, onClose }: Props) {
                             {ds.metadata.rows.toLocaleString()} bars
                             {ds.metadata.nativeTimeframe && ` • ${ds.metadata.nativeTimeframe}`}
                           </div>
+                          {ds.metadata.quoteData && (
+                            <span className="block break-words text-[10px]">
+                              {ds.metadata.quoteData.source} / {ds.metadata.quoteData.venue} · {ds.metadata.quoteData.session} · bid
+                              {ds.metadata.quoteData.warnings.map((warning) =>
+                                <span key={warning} className="block text-amber-400">{warning}</span>)}
+                            </span>
+                          )}
                         </div>
                         {activeDataset === ds.id && (
                           <span

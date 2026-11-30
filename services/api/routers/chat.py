@@ -11,6 +11,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from core.agents.request_budget import run_blocking
+from core.data.instruments import gold_fetch_intent
+from core.data.quote_import import QuoteDataError
 from core.agents.llm_client import chat_completion, is_available as llm_available
 from core.agents.backtest_agent import BacktestAgent
 from core.agents.vibe_trade_agent import vibe_trade
@@ -65,6 +67,8 @@ async def chat(req: ChatRequest) -> ChatResponse:
     context = req.context
 
     try:
+        if mode == "data_fetcher" or gold_fetch_intent(message):
+            return _skill_response_to_chat(await vibe_trade.dispatch("data_fetcher", message, context))
         if mode == "pattern":
             return await _handle_pattern(message, context)
         elif mode == "strategy":
@@ -379,7 +383,7 @@ async def list_tools() -> list[dict]:
 class FetchDataRequest(BaseModel):
     """Request shape for /fetch-data."""
     symbol: str = Field(..., min_length=1, description="Ticker or pair, e.g. AAPL, BTC/USDT, ETH-USD")
-    source: str = Field(default="auto", description="'auto' | 'yfinance' | 'ccxt'")
+    source: str = Field(default="auto", description="'auto' | 'offline' | 'yfinance' | 'ccxt'")
     interval: str = Field(default="1d", description="1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w, 1mo")
     limit: int = Field(default=1000, ge=1, le=50000, description="Approximate number of bars (max 50k — e.g. 30 days of 1m crypto data = 43,200)")
     exchange: str = Field(default="binance", description="ccxt exchange name (binance, coinbase, kraken, okx, ...)")
@@ -447,6 +451,8 @@ async def fetch_market_data(req: FetchDataRequest) -> dict:
             exchange=req.exchange,
         )
         return result
+    except QuoteDataError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     except Exception:
         raise HTTPException(status_code=400, detail="Market data fetch failed. Check the symbol, provider and interval.") from None
 

@@ -35,7 +35,8 @@ load_user_env(override=False)
 # Fire a background PyPI version check. The atexit hook prints a one-line
 # banner if a newer version is found. Respects VIBE_TRADE_SKIP_UPDATE_CHECK
 # and CI env vars — never nags in automated runs.
-maybe_notify_update()
+if sys.argv[1:2] not in (["market-data"], ["fetch"]):
+    maybe_notify_update()
 
 console = Console()
 
@@ -59,6 +60,11 @@ app = typer.Typer(
     add_completion=False,
     rich_markup_mode="rich",
 )
+
+
+from vibe_trade.market_data_cmd import market_data_app
+
+app.add_typer(market_data_app, name="market-data")
 
 
 # ─── version ─────────────────────────────────────────────────────────────

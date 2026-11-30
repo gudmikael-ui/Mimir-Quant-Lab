@@ -50,7 +50,7 @@ Skills are pure `SKILL.md` files — drop a folder, declare the tools you need, 
 <td width="33%" valign="top">
 
 ### 📊 Data Fetcher
-Pull OHLC data from **yfinance** (stocks, ETFs, indices, forex, commodities) or **ccxt** (100+ crypto exchanges) — no API key needed. LLM-resolved symbols ("gold", "dogecoin", "xauusd") auto-route to the right provider.
+Pull OHLC data from **yfinance** (stocks, ETFs, indices, forex, commodities) or **ccxt** (100+ crypto exchanges) — no API key needed. XAUUSD uses the offline bid/ask library. Request `GC=F` explicitly for the separate futures feed.
 
 </td>
 </tr>
@@ -147,6 +147,10 @@ vibe-trade serve                 # picks up apps/web/out automatically
 Set a random token of at least 32 characters in `MIMIR_API_TOKEN` on the API server. Generate one locally with `python -c 'import secrets; print(secrets.token_urlsafe(32))'`. Keep it out of source control and client build variables. Restart the server and use **Unlock API** in the top bar. Reloading the browser clears the in-memory token. Use loopback HTTP for local development and HTTPS for remote access.
 
 For a separate Next.js development origin, set `MIMIR_ALLOWED_ORIGINS=http://localhost:3000` on the API server and point `NEXT_PUBLIC_API_URL` at that server. The combined static export uses same-origin requests. The private API denies access until a token is configured. `GET /health` remains available to readiness probes.
+
+### Historical XAUUSD
+
+Import files you are permitted to use with `vibe-trade market-data import`. Unlock the private API and open **Add → Dataset** to choose a feed, timeframe, and session. Chart prices are the venue bid series. Exact bid and ask OHLC values are available from the CLI or the private API. For formats, provenance and provider restrictions, see [DATA_SOURCES.md](DATA_SOURCES.md).
 
 ## 🏁 Quick Start
 

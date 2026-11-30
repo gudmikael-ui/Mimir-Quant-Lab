@@ -7,6 +7,25 @@ export interface OHLCBar {
   volume?: number;
 }
 
+export interface QuoteFeed {
+  id: string;
+  instrument: "XAUUSD";
+  source: string;
+  venue: string;
+  precision: number;
+  synthetic: boolean;
+  dataset_sha256: string;
+  quote_count: number;
+  start: string;
+  end: string;
+}
+
+export interface QuoteSelection extends QuoteFeed {
+  timeframe: string;
+  session: string;
+  warnings: string[];
+}
+
 export interface Dataset {
   id: string;
   name: string;
@@ -17,6 +36,7 @@ export interface Dataset {
     symbol?: string;
     nativeTimeframe?: string;
     chartTimeframe?: string;
+    quoteData?: QuoteSelection;
   };
 }
 

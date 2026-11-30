@@ -1057,7 +1057,7 @@ export const useStore = create<AppState>((set, get) => ({
   setSelectedTimeframe: (tf) =>
     set((state) => {
       const id = state.activeDataset;
-      if (!id) return {};
+      if (!id || state.datasets.find((dataset) => dataset.id === id)?.metadata.quoteData) return {};
       const raw = state.datasetRawData[id];
       if (!raw || raw.length === 0) return {};
 
@@ -1351,6 +1351,7 @@ export const useStore = create<AppState>((set, get) => ({
             startDate: ds?.metadata?.startDate || "",
             endDate: ds?.metadata?.endDate || "",
             filename: ds?.name || "dataset",
+            quoteData: ds?.metadata.quoteData,
           });
           state.markSynced(activeId);
         }

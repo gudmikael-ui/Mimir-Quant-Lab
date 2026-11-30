@@ -2,6 +2,8 @@ import type {
   OHLCBar,
   PatternMatch,
   BacktestResult,
+  QuoteFeed,
+  QuoteSelection,
 } from '@/types';
 
 // In dev mode (npm run dev), NEXT_PUBLIC_API_URL points to the separate
@@ -14,6 +16,10 @@ let accessToken = "";
 export async function unlockPrivateApi(token: string): Promise<void> {
   await request("/api/session", { headers: { Authorization: `Bearer ${token}` } });
   accessToken = token;
+}
+
+export function hasPrivateApiAccess(): boolean {
+  return Boolean(accessToken);
 }
 
 export function lockPrivateApi(): void {
@@ -80,7 +86,7 @@ async function request<T>(
 export async function syncDatasetToBackend(
   datasetId: string,
   rawData: OHLCBar[],
-  metadata: { rows: number; startDate: string; endDate: string; filename: string }
+  metadata: { rows: number; startDate: string; endDate: string; filename: string; quoteData?: QuoteSelection }
 ): Promise<void> {
   await request('/sync-dataset', {
     method: 'POST',
@@ -185,6 +191,21 @@ export async function getPlan(
 
 // ─── Market data fetching ─────────────────────────────────────────────────
 
+export function listQuoteFeeds(): Promise<QuoteFeed[]> {
+  return request("/market-data/datasets");
+}
+
+export function loadQuoteBars(id: string, timeframe: string, session: string): Promise<{
+  dataset: QuoteFeed;
+  timeframe: string;
+  session: string;
+  bars: OHLCBar[];
+  warnings: string[];
+}> {
+  const query = new URLSearchParams({ timeframe, session });
+  return request(`/market-data/datasets/${encodeURIComponent(id)}/bars?${query}`);
+}
+
 export interface FetchedDataset {
   symbol: string;
   source: string;       // e.g. "yfinance" or "ccxt:binance"
@@ -196,12 +217,13 @@ export interface FetchedDataset {
     endDate: string;
     symbol: string;
     nativeTimeframe: string;
+    quoteData?: QuoteSelection;
   };
 }
 
 export interface FetchMarketDataParams {
   symbol: string;
-  source?: 'auto' | 'yfinance' | 'ccxt';
+  source?: 'auto' | 'offline' | 'yfinance' | 'ccxt';
   interval?: string;     // 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w, 1mo
   limit?: number;        // approximate bar count (max 5000)
   exchange?: string;     // ccxt exchange (binance, coinbase, kraken, okx, ...)

@@ -67,7 +67,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from services.api.routers import upload, patterns, strategies, backtest, simulation, analysis, indicators, chat
+from services.api.routers import upload, patterns, strategies, backtest, simulation, analysis, indicators, chat, market_data
 from services.api.security import ApiPerimeter, parse_origins
 
 app = FastAPI(
@@ -106,6 +106,7 @@ app.include_router(simulation.router)
 app.include_router(analysis.router)
 app.include_router(indicators.router)
 app.include_router(chat.router)
+app.include_router(market_data.router)
 
 
 # ---------------------------------------------------------------------------
