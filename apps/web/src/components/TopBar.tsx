@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PrivateApiAccess } from "@/components/PrivateApiAccess";
 import { useStore } from "@/store/useStore";
 
 interface TopBarProps {
@@ -83,6 +84,7 @@ export function TopBar({ onToggleSidebar, sidebarCollapsed }: TopBarProps) {
 
       {/* Right cluster */}
       <div className="flex items-center gap-1.5 shrink-0">
+        <PrivateApiAccess />
         {/* GitHub star badge — opens the repo in a new tab */}
         <a
           href={GITHUB_URL}

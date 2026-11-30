@@ -12,8 +12,6 @@ export function PlaygroundControls() {
   const advanceBar = useStore((s) => s.advanceReplayBar);
   const setBarIndex = useStore((s) => s.setReplayBarIndex);
   const resetReplay = useStore((s) => s.resetReplay);
-  const resetWallet = useStore((s) => s.resetWallet);
-  const clearWalletEquityHistory = useStore((s) => s.clearWalletEquityHistory);
   const activeId = useStore((s) => s.activeDataset);
   const chartData = useStore((s) => (activeId ? s.datasetChartData[activeId] : null));
 
@@ -26,17 +24,6 @@ export function PlaygroundControls() {
         .slice(0, 16)
         .replace("T", " ")
     : "—";
-
-  const handleStep = () => {
-    const nextBar = chartData?.[idx + 1];
-    if (idx < total - 1 && nextBar) advanceBar(nextBar, idx + 1);
-  };
-
-  const handleRestart = () => {
-    resetReplay();
-    resetWallet();
-    clearWalletEquityHistory();
-  };
 
   if (total === 0) {
     return (
@@ -78,7 +65,7 @@ export function PlaygroundControls() {
 
       {/* Step Forward */}
       <button
-        onClick={handleStep}
+        onClick={advanceBar}
         disabled={replay.isPlaying || idx >= total - 1}
         className="flex h-6 w-6 items-center justify-center rounded border transition-colors disabled:opacity-40"
         style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}
@@ -91,7 +78,7 @@ export function PlaygroundControls() {
 
       {/* Restart */}
       <button
-        onClick={handleRestart}
+        onClick={resetReplay}
         className="flex h-6 items-center rounded border px-2 text-[10px] font-semibold uppercase tracking-wide transition-colors"
         style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}
         title="Restart replay + reset wallet"

@@ -1,27 +1,9 @@
-import importlib
-
-from fastapi.testclient import TestClient
 import pytest
-
-
-@pytest.fixture
-def client(monkeypatch, tmp_path):
-    monkeypatch.setenv("VIBE_TRADE_CONFIG_DIR", str(tmp_path / "config"))
-    assets = tmp_path / "site"
-    assets.mkdir()
-    (assets / "index.html").write_text("<title>Fixture</title>", encoding="utf-8")
-    (assets / "fixture.js").write_text("// asset", encoding="utf-8")
-    monkeypatch.setenv("VIBE_TRADE_FRONTEND_DIR", str(assets))
-
-    from services.api import main
-
-    with TestClient(importlib.reload(main).app) as test_client:
-        yield test_client
 
 
 def test_static_export_keeps_api_routes_reachable(client):
     assert "<title>Fixture</title>" in client.get("/").text
-    assert client.get("/fixture.js").text == "// asset"
+    assert client.get("/_next/static/fixture.js").text == "// asset"
     assert client.get("/skills").status_code == 200
     for path in ("/health", "/api/status"):
         response = client.get(path)
@@ -30,7 +12,7 @@ def test_static_export_keeps_api_routes_reachable(client):
 
 
 @pytest.mark.parametrize("path", ["/run-backtest", "/simulate", "/run-pattern"])
-def test_request_scripts_are_disabled(client, path):
+def test_request_scripts_are_disabled(client, clean_store, path):
     dataset_id = "phase-1a-regression"
     response = client.post("/sync-dataset", json={
         "dataset_id": dataset_id,
@@ -45,4 +27,6 @@ def test_request_scripts_are_disabled(client, path):
         body["strategy"] = {"script": "def entry_condition(*args): return None\ndef exit_condition(*args): return False"}
     response = client.post(path, json=body)
     assert response.status_code == 403
-    assert response.json()["detail"] == "Server-side Python script execution is disabled."
+    detail = response.json()["detail"]
+    assert detail["error"] == "legacy_python_disabled"
+    assert "JavaScript" in detail["message"] and "Server-side Python is disabled" in detail["message"]

@@ -11,9 +11,13 @@ export function usePlaygroundReplay() {
   const appMode = useStore((s) => s.appMode);
   const isPlaying = useStore((s) => s.playgroundReplay.isPlaying);
   const speed = useStore((s) => s.playgroundReplay.speed);
-  const currentBarIndex = useStore((s) => s.playgroundReplay.currentBarIndex);
-  const totalBars = useStore((s) => s.playgroundReplay.totalBars);
+  const dataset = useStore((s) => s.activeDataset);
+  const data = useStore((s) => dataset && s.datasetChartData[dataset]);
   const tickRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (appMode === "playground") useStore.getState().syncReplayData();
+  }, [appMode, dataset, data]);
 
   useEffect(() => {
     if (appMode !== "playground" || !isPlaying) {
@@ -35,17 +39,7 @@ export function usePlaygroundReplay() {
         state.setReplayPlaying(false);
         return;
       }
-      // Get the full dataset from active dataset
-      const activeId = state.activeDataset;
-      if (!activeId) return;
-      const data = state.datasetChartData[activeId];
-      if (!data || data.length === 0) return;
-
-      const nextIdx = idx + 1;
-      const bar = data[nextIdx];
-      if (!bar) return;
-
-      state.advanceReplayBar(bar, nextIdx);
+      state.advanceReplayBar();
     };
 
     if (interval === 0) {
@@ -75,35 +69,4 @@ export function usePlaygroundReplay() {
     };
   }, [appMode, isPlaying, speed]);
 
-  // Keep totalBars synced with dataset; initialize cursor to ~30% on first load
-  useEffect(() => {
-    const unsub = useStore.subscribe((state) => {
-      const activeId = state.activeDataset;
-      const data = activeId ? state.datasetChartData[activeId] : null;
-      const len = data?.length ?? 0;
-      if (len !== state.playgroundReplay.totalBars) {
-        state.setReplayTotalBars(len);
-        // If playground mode is active and cursor is still 0, seed it with context
-        if (
-          state.appMode === "playground" &&
-          state.playgroundReplay.currentBarIndex === 0 &&
-          len > 0
-        ) {
-          state.setReplayBarIndex(Math.min(Math.floor(len * 0.3), len - 1));
-        }
-      }
-    });
-    return unsub;
-  }, []);
-
-  // Initialize totalBars on first data load
-  useEffect(() => {
-    const state = useStore.getState();
-    const activeId = state.activeDataset;
-    const data = activeId ? state.datasetChartData[activeId] : null;
-    const len = data?.length ?? 0;
-    if (len > 0 && state.playgroundReplay.totalBars === 0) {
-      state.setReplayTotalBars(len);
-    }
-  }, [currentBarIndex, totalBars]);
 }

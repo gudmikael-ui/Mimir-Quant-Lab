@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { canQueueOrder, closePositionManual, processBar } from '@/lib/playground/replayEngine';
+import { canQueueOrder, closePositionManual } from '@/lib/playground/replayEngine';
+import { ReplayTimeline, type ReplayCheckpoint } from '@/lib/playground/replayTimeline';
 import type {
   OHLCBar,
   Dataset,
@@ -348,12 +349,12 @@ interface AppState {
   setReplayPlaying: (playing: boolean) => void;
   setReplaySpeed: (speed: number) => void;
   setReplayBarIndex: (idx: number) => void;
-  setReplayTotalBars: (total: number) => void;
+  syncReplayData: () => void;
   resetReplay: () => void;
 
   demoWallet: import('@/types').DemoWallet;
   resetWallet: (amount?: number) => void;
-  advanceReplayBar: (bar: import("@/types").OHLCBar, index: number) => void;
+  advanceReplayBar: () => void;
 
   positions: import('@/types').Position[];
   updatePosition: (id: string, patch: Partial<import('@/types').Position>) => void;
@@ -365,10 +366,8 @@ interface AppState {
   removePerpOrder: (id: string) => void;
 
   closedTrades: import('@/types').PlaygroundTrade[];
-  clearClosedTrades: () => void;
 
   walletEquityHistory: { barIdx: number; equity: number }[];
-  clearWalletEquityHistory: () => void;
 
   // ===== Simulation Mode (Multi-Agent Debate) =====
   currentDebate: import('@/types').SimulationDebate | null;
@@ -392,6 +391,39 @@ interface AppState {
   // Loading state for interview requests
   agentInterviewLoading: Set<string>;
   setAgentInterviewLoading: (agentId: string, loading: boolean) => void;
+}
+
+const EMPTY_REPLAY_DATA: OHLCBar[] = [];
+let replayTimeline = new ReplayTimeline(EMPTY_REPLAY_DATA, 10000, 0);
+let replayDataset: string | null = null;
+
+function activeReplayData(state: AppState) {
+  return (state.activeDataset && state.datasetChartData[state.activeDataset]) || EMPTY_REPLAY_DATA;
+}
+
+function replayView(state: AppState, checkpoint: ReplayCheckpoint, index: number, isPlaying: boolean) {
+  return {
+    positions: checkpoint.positions,
+    perpOrders: checkpoint.orders,
+    closedTrades: checkpoint.closedTrades,
+    demoWallet: { ...state.demoWallet, balance: checkpoint.balance },
+    walletEquityHistory: replayTimeline.equityThrough(index),
+    playgroundReplay: { ...state.playgroundReplay, currentBarIndex: index, isPlaying, totalBars: replayTimeline.data.length },
+  };
+}
+
+function resetReplayTimeline(state: AppState, data: OHLCBar[], initialBalance: number, index: number) {
+  replayDataset = state.activeDataset;
+  replayTimeline = new ReplayTimeline(data, initialBalance, index);
+  return replayView({ ...state, demoWallet: { initialBalance, balance: initialBalance } }, replayTimeline.seek(index), index, false);
+}
+
+function editReplay(state: AppState, changes: Partial<ReplayCheckpoint>) {
+  if (replayDataset !== state.activeDataset || replayTimeline.data !== activeReplayData(state)) return state;
+  const index = state.playgroundReplay.currentBarIndex;
+  const checkpoint = { ...replayTimeline.seek(index), ...changes };
+  replayTimeline.edit(index, checkpoint);
+  return replayView(state, checkpoint, index, state.playgroundReplay.isPlaying);
 }
 
 export const useStore = create<AppState>((set, get) => ({
@@ -1211,16 +1243,6 @@ export const useStore = create<AppState>((set, get) => ({
   setAppMode: (mode) =>
     set((s) => {
       const next: Partial<typeof s> = { appMode: mode };
-      // When entering playground with no cursor set, start with some initial context
-      if (mode === "playground" && s.playgroundReplay.currentBarIndex === 0) {
-        const activeId = s.activeDataset;
-        const data = activeId ? s.datasetChartData[activeId] : null;
-        const len = data?.length ?? 0;
-        if (len > 0) {
-          const initialCursor = Math.min(Math.floor(len * 0.3), len - 1);
-          next.playgroundReplay = { ...s.playgroundReplay, currentBarIndex: initialCursor, totalBars: len };
-        }
-      }
       // Snapshot the appMode change into the active conversation so it sticks
       const merged = { ...s, ...next };
       const conversations = _snapshotLiveStateInto(merged, s.activeConversationId);
@@ -1233,86 +1255,74 @@ export const useStore = create<AppState>((set, get) => ({
     set((s) => ({ playgroundReplay: { ...s.playgroundReplay, isPlaying: playing } })),
   setReplaySpeed: (speed) =>
     set((s) => ({ playgroundReplay: { ...s.playgroundReplay, speed } })),
-  setReplayBarIndex: (idx) =>
-    set((s) => ({ playgroundReplay: { ...s.playgroundReplay, currentBarIndex: idx } })),
-  setReplayTotalBars: (total) =>
-    set((s) => ({
-      playgroundReplay: {
-        ...s.playgroundReplay,
-        totalBars: total,
-        currentBarIndex: Math.min(s.playgroundReplay.currentBarIndex, Math.max(0, total - 1)),
-      },
-    })),
+  syncReplayData: () =>
+    set((s) => {
+      const data = activeReplayData(s);
+      if (replayDataset === s.activeDataset && replayTimeline.data === data) return s;
+      return resetReplayTimeline(s, data, s.demoWallet.initialBalance, Math.floor(data.length * 0.3));
+    }),
+  setReplayBarIndex: (index) =>
+    set((s) => {
+      const data = activeReplayData(s);
+      if (replayDataset !== s.activeDataset || replayTimeline.data !== data || !Number.isSafeInteger(index)) return s;
+      const target = Math.max(0, Math.min(index, data.length - 1));
+      return replayView(s, replayTimeline.seek(target), target, false);
+    }),
   resetReplay: () =>
-    set((s) => ({
-      playgroundReplay: { ...s.playgroundReplay, currentBarIndex: 0, isPlaying: false },
-    })),
+    set((s) => resetReplayTimeline(s, activeReplayData(s), 10000, 0)),
 
   demoWallet: { initialBalance: 10000, balance: 10000 },
   resetWallet: (amount) =>
-    set({
-      demoWallet: { initialBalance: amount ?? 10000, balance: amount ?? 10000 },
-      positions: [],
-      perpOrders: [],
-      closedTrades: [],
-      walletEquityHistory: [],
-    }),
-  advanceReplayBar: (bar, index) =>
+    set((s) => resetReplayTimeline(s, activeReplayData(s), amount ?? 10000,
+      replayDataset === s.activeDataset && replayTimeline.data === activeReplayData(s)
+        ? s.playgroundReplay.currentBarIndex : 0)),
+  advanceReplayBar: () =>
     set((s) => {
-      if (index !== s.playgroundReplay.currentBarIndex + 1) return s;
-      const update = processBar({
-        positions: s.positions, orders: s.perpOrders, balance: s.demoWallet.balance,
-      }, bar, index);
-      const equity = update.balance + update.positions.reduce((sum, p) => sum + p.unrealizedPnl, 0);
-      return {
-        positions: update.positions,
-        perpOrders: update.orders,
-        demoWallet: { ...s.demoWallet, balance: update.balance },
-        closedTrades: [...s.closedTrades, ...update.closedTrades],
-        walletEquityHistory: [...s.walletEquityHistory, { barIdx: index, equity }],
-        playgroundReplay: { ...s.playgroundReplay, currentBarIndex: index },
-      };
+      const data = activeReplayData(s);
+      const next = s.playgroundReplay.currentBarIndex + 1;
+      if (replayDataset !== s.activeDataset || replayTimeline.data !== data || next >= data.length) return s;
+      return replayView(s, replayTimeline.seek(next), next, s.playgroundReplay.isPlaying);
     }),
 
   positions: [],
   updatePosition: (id, patch) =>
-    set((s) => ({ positions: s.positions.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
-  closePlaygroundPosition: (id, price, time) =>
     set((s) => {
       const position = s.positions.find((p) => p.id === id);
       if (!position) return s;
+      const { takeProfit, stopLoss } = { ...position, ...patch };
+      if ([takeProfit, stopLoss].some((price) => price != null && (!Number.isFinite(price) || price <= 0))) return s;
+      return editReplay(s, { positions: s.positions.map((p) => p.id === id ? { ...p, takeProfit, stopLoss } : p) });
+    }),
+  closePlaygroundPosition: (id, price, time) =>
+    set((s) => {
+      const position = s.positions.find((p) => p.id === id);
+      const bar = replayTimeline.data[s.playgroundReplay.currentBarIndex];
+      if (!position || !bar || price !== bar.close || time !== Number(bar.time)) return s;
       const settlement = closePositionManual(position, price, time);
       if (!settlement) return s;
-      const balance = s.demoWallet.balance + settlement.balanceDelta;
-      const positions = s.positions.filter((p) => p.id !== id);
-      const barIdx = s.playgroundReplay.currentBarIndex;
-      const equity = balance + positions.reduce((sum, p) => sum + p.unrealizedPnl, 0);
-      const history = s.walletEquityHistory;
-      const prior = history.at(-1)?.barIdx === barIdx ? history.slice(0, -1) : history;
-      return {
-        positions,
+      return editReplay(s, {
+        positions: s.positions.filter((p) => p.id !== id),
         closedTrades: [...s.closedTrades, settlement.trade],
-        demoWallet: { ...s.demoWallet, balance },
-        walletEquityHistory: [...prior, { barIdx, equity }],
-      };
+        balance: s.demoWallet.balance + settlement.balanceDelta,
+      });
     }),
 
   perpOrders: [],
   addPerpOrder: (order) =>
     set((s) => canQueueOrder({
       positions: s.positions, orders: s.perpOrders, balance: s.demoWallet.balance,
-    }, order) ? { perpOrders: [...s.perpOrders, order] } : s),
+    }, order) ? editReplay(s, { orders: [...s.perpOrders, order] }) : s),
   cancelPerpOrder: (id) =>
-    set((s) => ({
-      perpOrders: s.perpOrders.map((o) => (o.id === id ? { ...o, status: 'cancelled' as const } : o)),
-    })),
-  removePerpOrder: (id) => set((s) => ({ perpOrders: s.perpOrders.filter((o) => o.id !== id) })),
+    set((s) => s.perpOrders.some((o) => o.id === id && o.status === "pending")
+      ? editReplay(s, { orders: s.perpOrders.map((o) => o.id === id ? { ...o, status: "cancelled" } : o) })
+      : s),
+  removePerpOrder: (id) =>
+    set((s) => s.perpOrders.some((o) => o.id === id && o.status === "cancelled")
+      ? editReplay(s, { orders: s.perpOrders.filter((o) => o.id !== id) })
+      : s),
 
   closedTrades: [],
-  clearClosedTrades: () => set({ closedTrades: [] }),
-
   walletEquityHistory: [],
-  clearWalletEquityHistory: () => set({ walletEquityHistory: [] }),
 
   // ===== Simulation Mode (Multi-Agent Debate) =====
   currentDebate: null,

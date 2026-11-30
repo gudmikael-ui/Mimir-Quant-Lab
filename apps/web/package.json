@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "export": "cross-env EXPORT=1 next build",
-    "test": "tsx --test src/lib/playground/replayEngine.test.ts"
+    "test": "tsx --test src/lib/*.test.ts src/lib/playground/*.test.ts",
+    "test:browser": "node --test tests/sandbox.browser.mjs"
   },
   "dependencies": {
     "@xyflow/react": "^12.10.2",
@@ -30,6 +31,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.1",
+    "playwright": "1.65.1",
     "tailwindcss": "^4",
     "tsx": "4.23.15",
     "typescript": "^5"

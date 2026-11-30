@@ -7,23 +7,40 @@ frontend, which now handles CSV parsing and resampling locally.
 
 from __future__ import annotations
 
+import csv
+from datetime import datetime
+import io
+import json
 import uuid
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, FiniteFloat
 
+from core.agents.request_budget import run_blocking
 from core.utils.ohlc_parser import OHLCParseError, parse_ohlc_csv
 from services.api.store import store
 
 router = APIRouter(tags=["upload"])
 
 
+MAX_DATASET_ROWS = 60_000
+
+
+class SyncBar(BaseModel):
+    time: datetime
+    open: FiniteFloat
+    high: FiniteFloat
+    low: FiniteFloat
+    close: FiniteFloat
+    volume: FiniteFloat | None = None
+
+
 class SyncDatasetRequest(BaseModel):
-    dataset_id: str
-    data: List[Dict[str, Any]]
+    dataset_id: str = Field(min_length=1, max_length=128)
+    data: List[SyncBar] = Field(max_length=MAX_DATASET_ROWS)
     metadata: Dict[str, Any]
 
 
@@ -36,21 +53,11 @@ async def sync_dataset(req: SyncDatasetRequest) -> dict:
     if not req.data:
         raise HTTPException(status_code=400, detail="No data provided")
 
-    df = pd.DataFrame(req.data)
-
-    # Ensure time column is datetime
-    if "time" in df.columns:
-        if pd.api.types.is_numeric_dtype(df["time"]):
-            df["time"] = pd.to_datetime(df["time"], unit="s", utc=True)
-
-    for col in ["open", "high", "low", "close"]:
-        if col in df.columns:
-            df[col] = pd.to_numeric(df[col], errors="coerce")
-
-    if "volume" in df.columns:
-        df["volume"] = pd.to_numeric(df["volume"], errors="coerce").fillna(0)
-    else:
-        df["volume"] = 0
+    if len(json.dumps(req.metadata)) > 16_384:
+        raise HTTPException(status_code=413, detail="Dataset metadata exceeds the size limit.")
+    df = pd.DataFrame([bar.model_dump() for bar in req.data])
+    df["time"] = pd.to_datetime(df["time"], utc=True)
+    df["volume"] = pd.to_numeric(df["volume"]).fillna(0)
 
     store.save_dataset(req.dataset_id, df, req.metadata)
 
@@ -111,6 +118,17 @@ def _resample_ohlc(df: pd.DataFrame, target_bars: int) -> pd.DataFrame:
     return result
 
 
+def _parse_bounded_csv(contents: bytes):
+    try:
+        with io.TextIOWrapper(io.BytesIO(contents), encoding="utf-8-sig", newline="") as stream:
+            for index, row in enumerate(csv.reader(stream)):
+                if index > MAX_DATASET_ROWS or len(row) > 64:
+                    raise HTTPException(status_code=413, detail="CSV exceeds the row or column limit.")
+    except (UnicodeError, csv.Error) as exc:
+        raise OHLCParseError("Use a UTF-8 CSV with standard CSV field sizes.") from exc
+    return parse_ohlc_csv(contents, strict=False)
+
+
 @router.post("/upload")
 async def upload_csv(file: UploadFile = File(...)) -> JSONResponse:
     """
@@ -137,7 +155,9 @@ async def upload_csv(file: UploadFile = File(...)) -> JSONResponse:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     try:
-        df = parse_ohlc_csv(contents, strict=False)
+        df = await run_blocking(_parse_bounded_csv, contents)
+    except HTTPException:
+        raise
     except OHLCParseError as exc:
         raise HTTPException(status_code=422, detail=f"CSV parse error: {exc}")
     except Exception as exc:
@@ -146,6 +166,8 @@ async def upload_csv(file: UploadFile = File(...)) -> JSONResponse:
             detail=f"Unexpected error parsing CSV: {exc}",
         )
 
+    if len(df) > MAX_DATASET_ROWS:
+        raise HTTPException(status_code=413, detail="Dataset exceeds the row limit.")
     dataset_id = str(uuid.uuid4())
     time_start = str(df["time"].iloc[0])
     time_end = str(df["time"].iloc[-1])

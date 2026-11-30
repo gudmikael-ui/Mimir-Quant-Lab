@@ -14,9 +14,12 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from core.agents.request_budget import run_blocking
 from core.engine.dag_orchestrator import DebateOrchestrator
 from services.api.models import SimulateRequest, SimulateResponse
 from services.api.store import store
+
+from services.api.security import reject_legacy_script
 
 router = APIRouter(tags=["simulation"])
 
@@ -407,7 +410,7 @@ async def interview_agent(request: InterviewRequest) -> InterviewResponse:
 
     history = [{"role": t.role, "content": t.content} for t in request.interview_history]
 
-    result = await asyncio.to_thread(
+    result = await run_blocking(
         agent.ask,
         entity,
         asset_info,
@@ -426,4 +429,4 @@ async def interview_agent(request: InterviewRequest) -> InterviewResponse:
 @router.post("/simulate", response_model=SimulateResponse, responses={403: {"description": "Script execution disabled"}})
 async def simulate(request: SimulateRequest) -> SimulateResponse:
     """Reject server-side execution of HTTP-supplied Python."""
-    raise HTTPException(status_code=403, detail="Server-side Python script execution is disabled.")
+    reject_legacy_script("Server-side Python is disabled. Use Playground replay for paper orders, or Run Backtest for a JavaScript strategy.")

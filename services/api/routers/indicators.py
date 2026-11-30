@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
 
+from core.agents.request_budget import run_blocking
 from core.indicators.base_indicator import IndicatorRegistry
 import core.indicators.built_in  # noqa: F401 -- triggers auto-registration
 from services.api.models import (
@@ -62,7 +63,7 @@ async def calculate_indicator(request: CalculateIndicatorRequest) -> CalculateIn
         )
 
     try:
-        result = indicator.calculate(df)
+        result = await run_blocking(indicator.calculate, df)
     except Exception as exc:
         raise HTTPException(
             status_code=500,

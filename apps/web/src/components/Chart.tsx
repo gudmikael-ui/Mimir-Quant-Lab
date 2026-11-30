@@ -736,21 +736,6 @@ export function Chart({
           if (Array.isArray(values) && values.length > 0) {
             addLine(values);
           }
-          // Also re-run PineTS to restore drawings if script exists
-          if (ind.script?.startsWith("__PINE__")) {
-            import("@/lib/pine/runPineScript").then(({ runPineScript }) => {
-              const pineCode = ind.script!.slice(8);
-              runPineScript(pineCode, data).then((result) => {
-                const hasDrawings = result.drawings && (
-                  result.drawings.boxes.length > 0 || result.drawings.lines.length > 0 ||
-                  result.drawings.labels.length > 0 || (result.drawings.fills?.length || 0) > 0
-                );
-                if (hasDrawings || Object.keys(result.plots).length > 0) {
-                  useStore.getState().setPineDrawings(result.drawings, result.plots);
-                }
-              }).catch(() => {});
-            });
-          }
         } else if (ind.custom && ind.script && !ind.script.startsWith("__PINE__")) {
           // Custom JS indicator — run script in Web Worker
           executeIndicatorScript(ind.script, data, parsedParams)
@@ -763,23 +748,7 @@ export function Chart({
               console.warn(`Custom indicator "${ind.name}" failed:`, err.message);
             });
         } else if (ind.custom && ind.script?.startsWith("__PINE__")) {
-          // Pine Script indicator without precomputed — re-run fully
-          import("@/lib/pine/runPineScript").then(({ runPineScript }) => {
-            const pineCode = ind.script!.slice(8);
-            runPineScript(pineCode, data).then((result) => {
-              if (result.plotNames.length > 0) {
-                const firstPlot = result.plots[result.plotNames[0]];
-                if (firstPlot) addLine(firstPlot);
-              }
-              const hasDrawings = result.drawings && (
-                result.drawings.boxes.length > 0 || result.drawings.lines.length > 0 ||
-                result.drawings.labels.length > 0 || (result.drawings.fills?.length || 0) > 0
-              );
-              if (hasDrawings || Object.keys(result.plots).length > 0) {
-                useStore.getState().setPineDrawings(result.drawings, result.plots);
-              }
-            }).catch(() => {});
-          });
+          // Legacy Pine without stored values remains inactive until converted.
         } else {
           // Built-in indicator
           try {

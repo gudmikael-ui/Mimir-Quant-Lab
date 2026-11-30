@@ -44,7 +44,6 @@ dependencies = [
     # if only it is installed, so existing checkouts keep working.
     "ddgs>=9.0",
     "beautifulsoup4>=4.12",
-    "pypdf2>=3.0",
     "requests>=2.31",
     # LLM providers
     "openai>=1.10",

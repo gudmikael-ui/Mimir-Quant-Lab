@@ -172,7 +172,7 @@ def _fetch_yfinance(symbol: str, interval: str, limit: int) -> Dict[str, Any]:
         period = "max"
 
     ticker = yf.Ticker(symbol)
-    df = ticker.history(period=period, interval=yf_interval, auto_adjust=False)
+    df = ticker.history(period=period, interval=yf_interval, auto_adjust=False, timeout=10)
 
     if df.empty:
         raise ValueError(f"yfinance returned no bars for {symbol} ({yf_interval})")
@@ -221,10 +221,10 @@ def _fetch_ccxt(symbol: str, interval: str, limit: int, exchange: str) -> Dict[s
     ccxt_interval = _normalize_ccxt_interval(interval)
     ccxt_symbol = _normalize_ccxt_symbol(symbol)
 
-    if not hasattr(ccxt, exchange):
+    if exchange not in ccxt.exchanges:
         raise ValueError(f"Unknown ccxt exchange: {exchange}")
     ex_class = getattr(ccxt, exchange)
-    ex = ex_class({"enableRateLimit": True})
+    ex = ex_class({"enableRateLimit": True, "timeout": 10_000})
 
     # Most ccxt exchanges cap a single fetch_ohlcv at 1000 (some at 500). For
     # requests larger than that, paginate FORWARD from a computed `since`
@@ -243,7 +243,11 @@ def _fetch_ccxt(symbol: str, interval: str, limit: int, exchange: str) -> Dict[s
         max_batches = (limit // batch_limit) + 5  # safety cap to prevent infinite loops
         batches_done = 0
 
+        from core.agents.request_budget import request_budget
+        budget = request_budget.get()
         while len(all_bars) < limit and batches_done < max_batches:
+            if budget and budget.remaining() <= 0:
+                raise TimeoutError("Market data request budget exceeded.")
             batch = ex.fetch_ohlcv(ccxt_symbol, timeframe=ccxt_interval, since=since, limit=batch_limit)
             batches_done += 1
             if not batch:

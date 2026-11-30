@@ -27,6 +27,9 @@ import json
 import os
 import random
 import time
+from threading import BoundedSemaphore
+
+from core.agents.request_budget import request_budget
 from typing import Any, Dict, Optional
 
 try:
@@ -50,6 +53,7 @@ LLM_CALL_TIMEOUT_S = int(os.environ.get("LLM_CALL_TIMEOUT_S", "90"))
 
 # Retry budget for transient failures (network blips, 5xx, rate-limit bursts).
 LLM_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "2"))
+_provider_slots = BoundedSemaphore(4)
 
 
 # ─── Provider configuration ─────────────────────────────────────────────────
@@ -161,8 +165,8 @@ def _get_openai_compat_client() -> "OpenAI":
     # `chat_completion` level. Without it, the SDK will happily wait
     # forever on a stalled provider response.
     if base_url:
-        return OpenAI(api_key=api_key, base_url=base_url, timeout=LLM_CALL_TIMEOUT_S)
-    return OpenAI(api_key=api_key, timeout=LLM_CALL_TIMEOUT_S)
+        return OpenAI(api_key=api_key, base_url=base_url, timeout=LLM_CALL_TIMEOUT_S, max_retries=0)
+    return OpenAI(api_key=api_key, timeout=LLM_CALL_TIMEOUT_S, max_retries=0)
 
 
 # ─── Anthropic client factory ────────────────────────────────────────────────
@@ -181,7 +185,7 @@ def _get_anthropic_client():
         )
     # Cap the underlying network timeout so a stalled upstream can't hang
     # us forever — matches the per-call ceiling above.
-    return anthropic.Anthropic(api_key=api_key, timeout=LLM_CALL_TIMEOUT_S)
+    return anthropic.Anthropic(api_key=api_key, timeout=LLM_CALL_TIMEOUT_S, max_retries=0)
 
 
 # ─── Unified chat_completion API ─────────────────────────────────────────────
@@ -225,7 +229,7 @@ def chat_completion(
     chosen_model = model or _active_model()
     effective_timeout = timeout_s if timeout_s is not None else LLM_CALL_TIMEOUT_S
 
-    def _once() -> str:
+    def _once(attempt_timeout: float) -> str:
         if kind == "anthropic":
             client = _get_anthropic_client()
             response = client.messages.create(
@@ -234,7 +238,7 @@ def chat_completion(
                 messages=[{"role": "user", "content": user_message}],
                 temperature=temperature,
                 max_tokens=max_tokens,
-                timeout=effective_timeout,  # per-request override
+                timeout=attempt_timeout,
             )
             # Anthropic returns a list of content blocks — join text blocks
             text_parts = []
@@ -246,7 +250,7 @@ def chat_completion(
         # OpenAI-compatible path (openai, openrouter, deepseek, groq, gemini,
         # together, fireworks, ollama)
         client = _get_openai_compat_client()
-        response = client.with_options(timeout=effective_timeout).chat.completions.create(
+        response = client.with_options(timeout=attempt_timeout).chat.completions.create(
             model=chosen_model,
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -263,18 +267,30 @@ def chat_completion(
     # and we want uniform handling. The per-request HTTP timeout configured
     # on the clients above caps the worst case at ~90s per attempt.
     last_err: Optional[BaseException] = None
+    budget = request_budget.get()
     for attempt in range(LLM_MAX_RETRIES + 1):
+        attempt_timeout = effective_timeout
+        if budget:
+            attempt_timeout = min(30, attempt_timeout,
+                                  budget.reserve_model_attempt(max_tokens, len(system_prompt) + len(user_message)))
+        if not _provider_slots.acquire(blocking=False):
+            raise RuntimeError("All model execution slots are busy. Try again shortly.")
         try:
-            return _once()
+            try:
+                return _once(attempt_timeout)
+            finally:
+                _provider_slots.release()
         except Exception as err:  # noqa: BLE001 — intentional broad catch
             last_err = err
             if attempt >= LLM_MAX_RETRIES:
                 break
             # 1.5s, 3s, 6s base + up to 1s jitter
             delay = (1.5 * (2 ** attempt)) + random.random()
+            if budget and delay >= budget.remaining():
+                break
             print(
                 f"[llm_client] call failed (attempt {attempt + 1}/{LLM_MAX_RETRIES + 1}): "
-                f"{type(err).__name__}: {str(err)[:180]} — retrying in {delay:.1f}s",
+                f"{type(err).__name__} — retrying in {delay:.1f}s",
                 flush=True,
             )
             time.sleep(delay)

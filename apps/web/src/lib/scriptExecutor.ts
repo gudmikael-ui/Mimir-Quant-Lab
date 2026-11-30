@@ -1,4 +1,5 @@
 import type { OHLCBar, PatternMatch, PatternDrawing } from "@/types";
+import { runIsolatedScript } from "./scriptSandbox";
 
 interface RawMatch {
   start_idx: number;
@@ -71,21 +72,12 @@ function normalizeMinMax(arr) {
  * The script receives `data` (OHLCBar[]) and must return an array of
  * { start_idx, end_idx, confidence, pattern_type } objects.
  *
- * Uses a Blob Worker to avoid CSP restrictions on eval/new Function.
+ * Runs in the isolated chart script sandbox.
  */
 export async function executePatternScript(
   script: string,
   data: OHLCBar[]
 ): Promise<PatternMatch[]> {
-  // Safety checks — only block network/file access. The script runs in an
-  // isolated Web Worker with no DOM, so window/document refs are harmless (they're undefined).
-  const blocked = ["import ", "require(", "fetch(", "XMLHttpRequest"];
-  for (const token of blocked) {
-    if (script.includes(token)) {
-      throw new Error(`Script contains blocked token: "${token}"`);
-    }
-  }
-
   let body = script.trim();
 
   // Detect if the LLM wrapped the code in a function declaration and unwrap it.
@@ -130,8 +122,12 @@ export async function executePatternScript(
     throw new Error("No valid chart data to run the script against. Load a dataset first.");
   }
 
-  // Execute in a blob-based web worker to bypass CSP
-  const rawResults = await runInWorker(body, cleanData);
+  let rawResults: unknown;
+  try {
+    rawResults = await runIsolatedScript(body, cleanData);
+  } catch (error) {
+    throw new Error(explainScriptError(error instanceof Error ? error.message : String(error)));
+  }
 
   if (!Array.isArray(rawResults)) {
     throw new Error("Script must return an array of results");
@@ -203,53 +199,12 @@ export async function executeIndicatorScript(
     body += "\nreturn values;";
   }
 
-  return new Promise((resolve, reject) => {
-    // Pass script via postMessage to avoid template literal escaping issues
-    const workerCode = `
-      self.onmessage = function(e) {
-        try {
-          var data = e.data.data;
-          var params = e.data.params;
-          var script = e.data.script;
-          var fn = new Function("data", "params", "Math", script);
-          var result = fn(data, params, Math);
-          self.postMessage({ ok: true, result: result });
-        } catch (err) {
-          self.postMessage({ ok: false, error: (err.message || String(err)) });
-        }
-      };
-    `;
-
-    const blob = new Blob([workerCode], { type: "application/javascript" });
-    const url = URL.createObjectURL(blob);
-    const worker = new Worker(url);
-
-    const timeout = setTimeout(() => {
-      worker.terminate();
-      URL.revokeObjectURL(url);
-      reject(new Error("Indicator script timed out (30s)"));
-    }, 30000);
-
-    worker.onmessage = (e) => {
-      clearTimeout(timeout);
-      worker.terminate();
-      URL.revokeObjectURL(url);
-      if (e.data.ok) {
-        resolve(e.data.result);
-      } else {
-        reject(new Error(`Indicator script failed: ${e.data.error}`));
-      }
-    };
-
-    worker.onerror = (e) => {
-      clearTimeout(timeout);
-      worker.terminate();
-      URL.revokeObjectURL(url);
-      reject(new Error(`Worker error: ${e.message}`));
-    };
-
-    worker.postMessage({ data, params, script: body });
-  });
+  const values = await runIsolatedScript(body, data, "params", params);
+  if (!Array.isArray(values) || values.length !== data.length
+      || values.some((value) => value !== null && !Number.isFinite(value))) {
+    throw new Error("Indicator script must return one finite number or null per bar.");
+  }
+  return values;
 }
 
 /**
@@ -326,53 +281,4 @@ function explainScriptError(rawError: string): string {
     );
   }
   return rawError;
-}
-
-function runInWorker(scriptBody: string, data: OHLCBar[]): Promise<RawMatch[]> {
-  return new Promise((resolve, reject) => {
-    // Pass script via postMessage to avoid template literal escaping issues
-    const workerCode = `
-      self.onmessage = function(e) {
-        try {
-          var data = e.data.data;
-          var script = e.data.script;
-          var fn = new Function("data", "Math", script);
-          var results = fn(data, Math);
-          self.postMessage({ ok: true, results: results });
-        } catch (err) {
-          self.postMessage({ ok: false, error: (err.message || String(err)) });
-        }
-      };
-    `;
-
-    const blob = new Blob([workerCode], { type: "application/javascript" });
-    const url = URL.createObjectURL(blob);
-    const worker = new Worker(url);
-
-    const timeout = setTimeout(() => {
-      worker.terminate();
-      URL.revokeObjectURL(url);
-      reject(new Error("Script execution timed out (30s)"));
-    }, 30000);
-
-    worker.onmessage = (e) => {
-      clearTimeout(timeout);
-      worker.terminate();
-      URL.revokeObjectURL(url);
-      if (e.data.ok) {
-        resolve(e.data.results);
-      } else {
-        reject(new Error(`Script execution failed: ${explainScriptError(e.data.error)}`));
-      }
-    };
-
-    worker.onerror = (e) => {
-      clearTimeout(timeout);
-      worker.terminate();
-      URL.revokeObjectURL(url);
-      reject(new Error(`Worker error: ${e.message}`));
-    };
-
-    worker.postMessage({ data, script: scriptBody });
-  });
 }

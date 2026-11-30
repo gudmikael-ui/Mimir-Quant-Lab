@@ -1,3 +1,4 @@
+import { runIsolatedScript } from "./scriptSandbox";
 import type { OHLCBar, BacktestResult, Trade, PortfolioMetrics, StrategyConfig } from "@/types";
 
 /**
@@ -192,75 +193,33 @@ function runStrategyInWorker(
   data: OHLCBar[],
   config: Record<string, number>
 ): Promise<any> {
-  return new Promise((resolve, reject) => {
-    let body = script.trim();
+  let body = script.trim();
 
-    // Detect function-wrapped scripts and ensure they get called.
-    // Match all named functions that take (data, config) — pick the last one
-    // (helpers are usually defined first, the main strategy function last).
-    const funcMatches = [...body.matchAll(/function\s+(\w+)\s*\(\s*data\s*,\s*config\s*\)/g)];
-    const arrowMatches = [...body.matchAll(/(?:const|let|var)\s+(\w+)\s*=\s*\(\s*data\s*,\s*config\s*\)\s*=>/g)];
+  // Detect function-wrapped scripts and ensure they get called.
+  // Match all named functions that take (data, config) — pick the last one
+  // (helpers are usually defined first, the main strategy function last).
+  const funcMatches = [...body.matchAll(/function\s+(\w+)\s*\(\s*data\s*,\s*config\s*\)/g)];
+  const arrowMatches = [...body.matchAll(/(?:const|let|var)\s+(\w+)\s*=\s*\(\s*data\s*,\s*config\s*\)\s*=>/g)];
 
-    // Check if there's already a top-level call to any of these functions
-    const allFnNames = [...funcMatches, ...arrowMatches].map(m => m[1]);
-    const hasCall = allFnNames.some(name => {
-      // Look for fnName(data, config) call that's NOT the definition
-      const callPattern = new RegExp(`(?<!function\\s+)(?<!const\\s+${name}\\s*=\\s*)${name}\\s*\\(\\s*data\\s*,\\s*config\\s*\\)`);
-      return callPattern.test(body);
-    });
-
-    if (!hasCall) {
-      if (funcMatches.length > 0) {
-        const mainFn = funcMatches[funcMatches.length - 1][1];
-        body += `\nreturn ${mainFn}(data, config);`;
-      } else if (arrowMatches.length > 0) {
-        const mainFn = arrowMatches[arrowMatches.length - 1][1];
-        body += `\nreturn ${mainFn}(data, config);`;
-      } else if (!body.includes("return {") && !body.includes("return{") && !body.includes("return ")) {
-        body += "\nreturn { trades: trades || [], equity: equity || [] };";
-      }
-    }
-
-    const workerCode = `
-      self.onmessage = function(e) {
-        try {
-          var data = e.data.data;
-          var config = e.data.config;
-          var script = e.data.script;
-          var fn = new Function("data", "config", "Math", script);
-          var result = fn(data, config, Math);
-          self.postMessage({ ok: true, result: result });
-        } catch (err) {
-          self.postMessage({ ok: false, error: (err.message || String(err)) });
-        }
-      };
-    `;
-
-    const blob = new Blob([workerCode], { type: "application/javascript" });
-    const url = URL.createObjectURL(blob);
-    const worker = new Worker(url);
-
-    const timeout = setTimeout(() => {
-      worker.terminate();
-      URL.revokeObjectURL(url);
-      reject(new Error("Strategy execution timed out (30s)"));
-    }, 30000);
-
-    worker.onmessage = (e) => {
-      clearTimeout(timeout);
-      worker.terminate();
-      URL.revokeObjectURL(url);
-      if (e.data.ok) resolve(e.data.result);
-      else reject(new Error(`Strategy failed: ${e.data.error}`));
-    };
-
-    worker.onerror = (e) => {
-      clearTimeout(timeout);
-      worker.terminate();
-      URL.revokeObjectURL(url);
-      reject(new Error(`Worker error: ${e.message}`));
-    };
-
-    worker.postMessage({ data, config, script: body });
+  // Check if there's already a top-level call to any of these functions
+  const allFnNames = [...funcMatches, ...arrowMatches].map(m => m[1]);
+  const hasCall = allFnNames.some(name => {
+    // Look for fnName(data, config) call that's NOT the definition
+    const callPattern = new RegExp(`(?<!function\\s+)(?<!const\\s+${name}\\s*=\\s*)${name}\\s*\\(\\s*data\\s*,\\s*config\\s*\\)`);
+    return callPattern.test(body);
   });
+
+  if (!hasCall) {
+    if (funcMatches.length > 0) {
+      const mainFn = funcMatches[funcMatches.length - 1][1];
+      body += `\nreturn ${mainFn}(data, config);`;
+    } else if (arrowMatches.length > 0) {
+      const mainFn = arrowMatches[arrowMatches.length - 1][1];
+      body += `\nreturn ${mainFn}(data, config);`;
+    } else if (!body.includes("return {") && !body.includes("return{") && !body.includes("return ")) {
+      body += "\nreturn { trades: trades || [], equity: equity || [] };";
+    }
+  }
+
+  return runIsolatedScript(body, data, "config", config);
 }

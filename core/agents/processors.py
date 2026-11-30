@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from typing import Any, Awaitable, Callable, Dict, List
 
+from core.agents.request_budget import run_blocking
 from core.agents.pattern_agent import PatternAgent
 from core.agents.strategy_agent import StrategyAgent
 from core.data.fetcher import fetch as fetch_market_data, parse_query
@@ -79,7 +80,7 @@ async def _pattern_processor_legacy(
 ) -> SkillResponse:
     """Original single-call path — kept for indicator/pine_convert and
     explicit opt-out via `context.pattern_use_qa_team = False`."""
-    result = _pattern.generate(message)
+    result = await run_blocking(_pattern.generate, message)
 
     script = result.get("script")
     script_type = result.get("script_type", script_type)
@@ -296,7 +297,8 @@ async def _pattern_processor_with_team(
     # reads as the final finished artefact, not a QA dump.
     try:
         from core.agents.llm_client import chat_completion
-        explanation = chat_completion(
+        explanation = (await run_blocking(
+            chat_completion,
             system_prompt=(
                 "You are a trading analyst. Explain the following JavaScript "
                 "pattern-detection script in 2-3 sentences. What does it "
@@ -305,7 +307,7 @@ async def _pattern_processor_with_team(
             user_message=script,
             temperature=0.3,
             max_tokens=300,
-        ).strip()
+        )).strip()
     except Exception:  # noqa: BLE001
         explanation = "Pattern detection script generated and QA'd."
 
@@ -718,7 +720,7 @@ async def _data_fetcher_processor(
     Uses the regex-based query parser in `core.data.fetcher` to extract the
     symbol / interval / limit from the user's natural-language request.
     """
-    parsed = parse_query(message)
+    parsed = await run_blocking(parse_query, message)
     symbol = parsed.get("symbol")
     if not symbol:
         return SkillResponse(
@@ -734,7 +736,8 @@ async def _data_fetcher_processor(
     source = parsed.get("source", "auto")
 
     try:
-        result = fetch_market_data(
+        result = await run_blocking(
+            fetch_market_data,
             symbol=symbol,
             source=source,
             interval=interval,

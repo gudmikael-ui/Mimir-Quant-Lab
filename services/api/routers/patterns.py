@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
+from core.agents.request_budget import run_blocking
 from core.agents.pattern_agent import PatternAgent
 from services.api.models import (
     GeneratePatternRequest,
@@ -15,6 +16,8 @@ from services.api.models import (
     RunPatternRequest,
 )
 from services.api.store import store
+
+from services.api.security import reject_legacy_script
 
 router = APIRouter(tags=["patterns"])
 
@@ -34,7 +37,7 @@ async def generate_pattern(request: GeneratePatternRequest) -> GeneratePatternRe
         raise HTTPException(status_code=404, detail=f"Dataset '{request.dataset_id}' not found.")
 
     try:
-        result = _pattern_agent.generate(request.hypothesis)
+        result = await run_blocking(_pattern_agent.generate, request.hypothesis)
     except Exception as exc:
         raise HTTPException(
             status_code=500,
@@ -52,4 +55,4 @@ async def generate_pattern(request: GeneratePatternRequest) -> GeneratePatternRe
 @router.post("/run-pattern", responses={403: {"description": "Script execution disabled"}})
 async def run_pattern(request: RunPatternRequest):
     """Reject server-side execution of HTTP-supplied Python."""
-    raise HTTPException(status_code=403, detail="Server-side Python script execution is disabled.")
+    reject_legacy_script("Server-side Python is disabled. Create or convert the pattern to JavaScript and use Run in the Code tab.")

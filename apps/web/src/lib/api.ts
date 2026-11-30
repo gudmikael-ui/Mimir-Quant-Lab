@@ -9,17 +9,36 @@ import type {
 // static-export mode (vibe-trade serve), the frontend and API are served
 // from the SAME origin, so we use '' (relative URLs like /skills, /chat).
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
+let accessToken = "";
+
+export async function unlockPrivateApi(token: string): Promise<void> {
+  await request("/api/session", { headers: { Authorization: `Bearer ${token}` } });
+  accessToken = token;
+}
+
+export function lockPrivateApi(): void {
+  accessToken = "";
+}
 
 async function request<T>(
   endpoint: string,
   options?: RequestInit
 ): Promise<T> {
+  const headers = new Headers(options?.headers);
+  if (options?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  if (accessToken && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${accessToken}`);
+  if (headers.has("Authorization") && typeof window !== "undefined") {
+    const url = new URL(`${BASE_URL}${endpoint}`, window.location.href);
+    if (url.protocol !== "https:" && !(url.protocol === "http:"
+        && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
+      throw new Error("Use HTTPS to unlock a remote API. Local development may use loopback HTTP.");
+    }
+  }
   const res = await fetch(`${BASE_URL}${endpoint}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-    },
     ...options,
+    headers,
+    credentials: "omit",
+    redirect: "error",
   });
 
   if (!res.ok) {
@@ -43,6 +62,10 @@ async function request<T>(
       }
     } catch {
       // not JSON — keep raw text
+    }
+    if (res.status === 401) {
+      lockPrivateApi();
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("mimir-api-locked"));
     }
     const err = new Error(`API error ${res.status}: ${friendly}`);
     if (events) (err as Error & { events?: unknown[] }).events = events;

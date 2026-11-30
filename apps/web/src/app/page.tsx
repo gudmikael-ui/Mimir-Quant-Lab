@@ -16,17 +16,10 @@ import { usePlaygroundReplay } from "@/hooks/usePlaygroundReplay";
 
 export default function Home() {
   const appMode = useStore((s) => s.appMode);
-  const loadSkills = useStore((s) => s.loadSkills);
   const hydrateConversations = useStore((s) => s.hydrateConversations);
 
   // Drive the replay loop
   usePlaygroundReplay();
-
-  // Load the skill registry from the backend on mount. Drives the skill
-  // chip row in ChatInputBar and the bottom-panel tabs in BottomPanel.
-  useEffect(() => {
-    loadSkills();
-  }, [loadSkills]);
 
   // Hydrate conversations from localStorage on mount (creates a fresh one
   // on first visit). This restores chat history + per-conversation state

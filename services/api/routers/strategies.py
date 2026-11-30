@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
+from core.agents.request_budget import run_blocking
 from core.agents.strategy_agent import StrategyAgent
 from services.api.models import GenerateStrategyRequest, GenerateStrategyResponse
 
@@ -26,7 +27,8 @@ async def generate_strategy(request: GenerateStrategyRequest) -> GenerateStrateg
     risk management parameters, and human-readable explanations.
     """
     try:
-        result = _strategy_agent.generate(
+        result = await run_blocking(
+            _strategy_agent.generate,
             pattern_info=request.pattern_script,
             user_intent=request.intent,
         )

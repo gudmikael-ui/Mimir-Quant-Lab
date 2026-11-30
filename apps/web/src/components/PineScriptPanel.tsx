@@ -2,7 +2,6 @@
 
 import { useState, useCallback } from "react";
 import { useStore } from "@/store/useStore";
-import { runPineScript } from "@/lib/pine/runPineScript";
 import { sendChat } from "@/lib/api";
 
 const PINE_TEMPLATES: { name: string; code: string }[] = [
@@ -59,8 +58,6 @@ export function PineScriptPanel() {
   const [resultInfo, setResultInfo] = useState("");
 
   const chartData = useStore((s) => s.chartData);
-  const datasets = useStore((s) => s.datasets);
-  const activeDataset = useStore((s) => s.activeDataset);
   const indicators = useStore((s) => s.indicators);
   const addCustomIndicator = useStore((s) => s.addCustomIndicator);
   const addMessage = useStore((s) => s.addMessage);
@@ -78,121 +75,32 @@ export function PineScriptPanel() {
     setResultInfo("");
 
     try {
-      const ds = datasets.find((d) => d.id === activeDataset);
-      const tf = ds?.metadata.chartTimeframe || "D";
-
-      const result = await runPineScript(code, chartData, ds?.name || "LOCAL", tf);
-
-      const hasDrawings = result.drawings && (
-        result.drawings.boxes.length > 0 ||
-        result.drawings.lines.length > 0 ||
-        result.drawings.labels.length > 0 ||
-        (result.drawings.fills?.length || 0) > 0
+      const converted = await sendChat(
+        `Convert this Pine Script to a JavaScript indicator that returns one value per bar.\n\n${code}`,
+        "pattern",
+        {},
       );
-
-      // Always store drawings + plots when any exist (including fills)
-      if (hasDrawings || result.plotNames.length > 0) {
-        useStore.getState().setPineDrawings(result.drawings, result.plots);
+      if (!converted.script) {
+        throw new Error("No JavaScript conversion was returned. Unlock the API and check the configured model, or add an equivalent JavaScript indicator manually.");
       }
-
-      // If PineTS failed or produced no output, fall back to LLM conversion
-      if (result.error || (result.plotNames.length === 0 && !hasDrawings)) {
-        setStatus("running");
-        setResultInfo("Converting via AI agent...");
-
-        try {
-          const llmResult = await sendChat(
-            `Convert this Pine Script to a JavaScript indicator. Extract the main computation logic and return values array.\n\n${code}`,
-            "pattern",
-            {}
-          );
-
-          if (llmResult.script) {
-            const nameMatch = code.match(/(?:indicator|strategy|study)\s*\(\s*["']([^"']+)["']/);
-            const indName = nameMatch ? nameMatch[1] : "Pine Import";
-            const color = INDICATOR_COLORS[(indicators.length) % INDICATOR_COLORS.length];
-
-            addCustomIndicator({
-              name: indName,
-              backendName: indName.toLowerCase().replace(/\s+/g, "_"),
-              active: true,
-              params: (llmResult.data as Record<string, unknown>)?.default_params as Record<string, string> || {},
-              script: llmResult.script,
-              custom: true,
-              color,
-            });
-
-            setStatus("success");
-            setResultInfo(`Converted via AI: "${indName}" added to chart`);
-            addMessage({ role: "agent", content: llmResult.reply || `"${indName}" converted and added.` });
-            setTimeout(() => setStatus("idle"), 3000);
-            return;
-          }
-        } catch {
-          // LLM also failed
-        }
-
-        setStatus("error");
-        setErrorMsg(`PineTS: ${errorMsg}. AI conversion also failed.`);
-        return;
-      }
-
-      // Extract indicator name from script
-      const nameMatch = code.match(/(?:indicator|strategy|study)\s*\(\s*["']([^"']+)["']/);
-      const indName = nameMatch ? nameMatch[1] : "Pine Import";
-
-      // Add each plot as a custom indicator
-      for (let i = 0; i < result.plotNames.length; i++) {
-        const plotName = result.plotNames[i];
-        const values = result.plots[plotName];
-        const displayName = result.plotNames.length === 1 ? indName : `${indName} — ${plotName}`;
-        const color = INDICATOR_COLORS[(indicators.length + i) % INDICATOR_COLORS.length];
-
-        // Extract unique colors from drawings (dynamic color lines)
-        const drawingColors = new Set<string>();
-        if (result.drawings?.lines) {
-          for (const l of result.drawings.lines) drawingColors.add(l.color);
-        }
-        const plotColors = [...drawingColors].filter(c => c !== "#ffffff" && c !== "transparent");
-
-        // Also extract color inputs from Pine Script source
-        const colorInputMatches = code.matchAll(/input\.color\s*\(\s*([^,)]+)/g);
-        const inputColors: string[] = [];
-        for (const m of colorInputMatches) {
-          const val = m[1].trim().replace(/^#/, "#");
-          if (val.startsWith("#")) inputColors.push(val);
-        }
-
-        const allColors = [...new Set([...plotColors, ...inputColors])].slice(0, 5);
-
-        addCustomIndicator({
-          name: displayName,
-          backendName: displayName.toLowerCase().replace(/\s+/g, "_"),
-          active: true,
-          params: allColors.length > 0 ? { _plotColors: allColors.join(",") } : {},
-          script: `__PINE__${code}`,
-          custom: true,
-          color: allColors[0] || color,
-          _precomputed: values,
-        } as any);
-      }
-
-      setStatus("success");
-      const drawingInfo = hasDrawings
-        ? `, ${result.drawings.boxes.length} boxes, ${result.drawings.lines.length} lines, ${result.drawings.labels.length} labels`
-        : "";
-      setResultInfo(`${result.plotNames.length} plot(s)${drawingInfo}`);
-      addMessage({
-        role: "agent",
-        content: `Pine Script "${indName}" executed — ${result.plotNames.length} plot(s)${drawingInfo} added to chart.`,
+      const indName = code.match(/(?:indicator|strategy|study)\s*\(\s*["']([^"']+)["']/)?.[1] || "Pine Import";
+      addCustomIndicator({
+        name: indName,
+        backendName: indName.toLowerCase().replace(/\s+/g, "_"),
+        active: true,
+        params: (converted.data?.default_params as Record<string, string>) || {},
+        script: converted.script,
+        custom: true,
+        color: INDICATOR_COLORS[indicators.length % INDICATOR_COLORS.length],
       });
-
-      setTimeout(() => setStatus("idle"), 3000);
+      setStatus("success");
+      setResultInfo(`Converted "${indName}" to JavaScript and added it to the chart.`);
+      addMessage({ role: "agent", content: converted.reply || `"${indName}" converted and added.` });
     } catch (err) {
       setStatus("error");
       setErrorMsg(err instanceof Error ? err.message : "Unknown error");
     }
-  }, [code, chartData, datasets, activeDataset, indicators, addCustomIndicator, addMessage]);
+  }, [code, chartData, indicators, addCustomIndicator, addMessage]);
 
   return (
     <div className="flex h-full">
@@ -241,7 +149,7 @@ export function PineScriptPanel() {
                     : "bg-[var(--accent)] hover:opacity-90 disabled:opacity-40"
             }`}
           >
-            {status === "running" ? "Running..." : status === "success" ? "Added!" : "Run & Add to Chart"}
+            {status === "running" ? "Converting…" : status === "success" ? "Added!" : "Convert & Add to Chart"}
           </button>
         </div>
 
@@ -260,6 +168,10 @@ export function PineScriptPanel() {
           }}
           placeholder={`//@version=5\nindicator("My Indicator", overlay=true)\n\n// Write your Pine Script here...\nplot(ta.sma(close, 20), "SMA 20")`}
         />
+
+        <p className="px-3 py-1 text-[10px]" style={{ color: "var(--text-secondary)" }}>
+          Direct Pine execution is disabled. Conversion sends the script to the configured model and runs the resulting JavaScript in isolation.
+        </p>
 
         {/* Status bar */}
         {(errorMsg || resultInfo) && (

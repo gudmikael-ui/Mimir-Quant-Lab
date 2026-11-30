@@ -12,6 +12,7 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, HTTPException
 
+from core.agents.request_budget import run_blocking
 from core.analysis.support_resistance import find_support_resistance
 from core.analysis.trend_detection import detect_trends
 from core.analysis.volatility_zones import detect_volatility_zones
@@ -51,19 +52,19 @@ async def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
 
     try:
         if "support_resistance" in request.analyses:
-            sr_zones = find_support_resistance(df)
+            sr_zones = await run_blocking(find_support_resistance, df)
             results["support_resistance"] = [asdict(z) for z in sr_zones]
 
         if "trend" in request.analyses:
-            trends = detect_trends(df)
+            trends = await run_blocking(detect_trends, df)
             results["trend"] = [asdict(t) for t in trends]
 
         if "volatility" in request.analyses:
-            vol_zones = detect_volatility_zones(df)
+            vol_zones = await run_blocking(detect_volatility_zones, df)
             results["volatility"] = [asdict(v) for v in vol_zones]
 
         if "micro_structure" in request.analyses:
-            micro = analyse_micro_structure(df)
+            micro = await run_blocking(analyse_micro_structure, df)
             results["micro_structure"] = _serialize_micro_structure(micro)
 
     except Exception as exc:

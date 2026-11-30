@@ -141,24 +141,82 @@ test("rejects non-finite order size and unusable limit prices", () => {
 
 test("store queues and settles a manual close once and updates the current equity mark", () => {
   const store = useStore.getState();
+  const bars = [bar, { ...bar, time: 2, high: 110, close: 110 }];
+  useStore.setState({ activeDataset: "fixture", datasetChartData: { fixture: bars } });
+  store.resetReplay();
   store.resetWallet(1000);
-  store.setReplayBarIndex(0);
   store.addPerpOrder(order("entry"));
   store.addPerpOrder(order("overcommitted"));
   assert.equal(useStore.getState().perpOrders.length, 1);
 
-  store.advanceReplayBar({ ...bar, high: 110, close: 110 }, 1);
-  store.advanceReplayBar(bar, 1);
+  store.advanceReplayBar();
+  store.advanceReplayBar();
   const open = useStore.getState();
-  assert.equal(open.walletEquityHistory.length, 1);
-  assert.equal(open.walletEquityHistory[0].equity.toFixed(2), "1099.55");
+  assert.equal(open.walletEquityHistory.length, 2);
+  assert.equal(open.walletEquityHistory.at(-1)?.equity.toFixed(2), "1099.55");
   const id = open.positions[0].id;
-  store.closePlaygroundPosition(id, 110, 1);
-  store.closePlaygroundPosition(id, 110, 1);
+  store.closePlaygroundPosition(id, 110, 2);
+  store.closePlaygroundPosition(id, 110, 2);
   const settled = useStore.getState();
   assert.equal(settled.positions.length, 0);
   assert.equal(settled.closedTrades.length, 1);
   assert.equal(settled.demoWallet.balance.toFixed(2), "1099.10");
-  assert.equal(settled.walletEquityHistory.length, 1);
-  assert.equal(settled.walletEquityHistory[0].equity.toFixed(2), "1099.10");
+  assert.equal(settled.walletEquityHistory.length, 2);
+  assert.equal(settled.walletEquityHistory.at(-1)?.equity.toFixed(2), "1099.10");
+});
+
+
+test("seeking restores positions, pending orders, partial closes, fees and the equity prefix", () => {
+  const bars = [bar, { ...bar, time: 2 }, { ...bar, time: 3, open: 110, high: 110, low: 110, close: 110 },
+    { ...bar, time: 4, open: 105, high: 105, low: 105, close: 105 }];
+  const store = useStore.getState();
+  useStore.setState({ activeDataset: "seek-fixture", datasetChartData: { "seek-fixture": bars } });
+  store.resetReplay();
+  store.resetWallet(1000);
+  store.addPerpOrder(order("entry"));
+  store.advanceReplayBar();
+  store.addPerpOrder(order("partial", { size: 400, side: "short", reduceOnly: true }));
+  store.setReplayBarIndex(3);
+  const future = useStore.getState();
+  assert.equal(future.positions[0].size, 600);
+  assert.equal(future.closedTrades[0].fees.toFixed(2), "0.36");
+  assert.equal(future.demoWallet.balance.toFixed(2), "1039.37");
+  assert.equal(future.walletEquityHistory.length, 4);
+
+  store.setReplayBarIndex(1);
+  const rewind = useStore.getState();
+  assert.equal(rewind.positions[0].size, 1000);
+  assert.equal(rewind.perpOrders[1].status, "pending");
+  assert.equal(rewind.closedTrades.length, 0);
+  assert.equal(rewind.demoWallet.balance.toFixed(2), "999.55");
+  assert.deepEqual(rewind.walletEquityHistory, future.walletEquityHistory.slice(0, 2));
+
+  store.setReplayBarIndex(3);
+  const restored = useStore.getState();
+  assert.deepEqual(restored.positions, future.positions);
+  assert.deepEqual(restored.perpOrders, future.perpOrders);
+  assert.deepEqual(restored.closedTrades, future.closedTrades);
+  assert.deepEqual(restored.walletEquityHistory, future.walletEquityHistory);
+
+  store.setReplayBarIndex(1);
+  store.cancelPerpOrder("partial");
+  store.setReplayBarIndex(3);
+  const branched = useStore.getState();
+  assert.equal(branched.positions[0].size, 1000);
+  assert.equal(branched.perpOrders[1].status, "cancelled");
+  assert.equal(branched.closedTrades.length, 0);
+  assert.equal(branched.walletEquityHistory.at(-1)?.equity.toFixed(2), "1049.55");
+
+  useStore.setState({ activeDataset: "new", datasetChartData: { new: bars } });
+  store.syncReplayData();
+  assert.equal(useStore.getState().positions.length, 0);
+  assert.equal(useStore.getState().perpOrders.length, 0);
+  assert.equal(useStore.getState().demoWallet.balance, 1000);
+});
+
+test("legacy Pine code cannot reach the main-thread transpiler", async () => {
+  const { runPineScript } = await import("../pine/runPineScript");
+  const result = await runPineScript("//@version=5\nplot(close)", [bar]);
+  assert.deepEqual(result.plotNames, []);
+  assert.match(result.error ?? "", /Convert the indicator to JavaScript/);
 });

@@ -47,11 +47,13 @@ if not _env_file.exists():
 if _env_file.exists():
     load_dotenv(str(_env_file), override=True)
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from services.api.routers import upload, patterns, strategies, backtest, simulation, analysis, indicators, chat
-from services.api.store import store
+from services.api.security import ApiPerimeter, parse_origins
 
 app = FastAPI(
     title="Trading Platform API",
@@ -61,16 +63,22 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# ---------------------------------------------------------------------------
-# CORS middleware -- allow all origins for development.
-# ---------------------------------------------------------------------------
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request: Request, exc: RequestValidationError):
+    # Avoid reflecting submitted content or thousands of per-row errors.
+    errors = [{"location": error["loc"], "message": error["msg"][:200]} for error in exc.errors()[:8]]
+    return JSONResponse({"detail": {"message": "Invalid request data.", "errors": errors}}, status_code=422)
+
+
+origins = parse_origins(os.environ.get("MIMIR_ALLOWED_ORIGINS", ""))
+app.add_middleware(ApiPerimeter, token=os.environ.get("MIMIR_API_TOKEN", ""), origins=origins)
+if origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(origins),
+        allow_methods=["GET", "HEAD", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
 # ---------------------------------------------------------------------------
 # Include routers
@@ -86,18 +94,6 @@ app.include_router(chat.router)
 
 
 # ---------------------------------------------------------------------------
-# Startup event
-# ---------------------------------------------------------------------------
-@app.on_event("startup")
-async def startup_event() -> None:
-    """Initialize the data store and any other resources on startup."""
-    # The store is already initialised as a module-level singleton.
-    # This hook is available for future setup (e.g. loading sample data,
-    # connecting to external services, warming caches).
-    pass
-
-
-# ---------------------------------------------------------------------------
 # Status endpoint — moved off `/` so the `vibe-trade serve` StaticFiles mount
 # can own the root path and serve the bundled web UI's index.html.
 # ---------------------------------------------------------------------------
@@ -107,13 +103,15 @@ async def api_status() -> dict:
     return {"name": "Trading Platform API", "version": "0.1.0", "status": "ok"}
 
 
+@app.get("/api/session")
+async def private_session() -> dict:
+    return {"status": "unlocked"}
+
+
 @app.get("/health")
 async def health_check() -> dict:
     """Health check endpoint."""
-    return {
-        "status": "ok",
-        "datasets_loaded": len(store.list_datasets()),
-    }
+    return {"status": "ok"}
 
 
 # ---------------------------------------------------------------------------

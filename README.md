@@ -142,6 +142,12 @@ cd apps/web && npm run export   # produces apps/web/out/
 vibe-trade serve                 # picks up apps/web/out automatically
 ```
 
+### Private web API
+
+Set a random token of at least 32 characters in `MIMIR_API_TOKEN` on the API server. Generate one locally with `python -c 'import secrets; print(secrets.token_urlsafe(32))'`. Keep it out of source control and client build variables. Restart the server and use **Unlock API** in the top bar. Reloading the browser clears the in-memory token. Use loopback HTTP for local development and HTTPS for remote access.
+
+For a separate Next.js development origin, set `MIMIR_ALLOWED_ORIGINS=http://localhost:3000` on the API server and point `NEXT_PUBLIC_API_URL` at that server. The combined static export uses same-origin requests. The private API denies access until a token is configured. `GET /health` remains available to readiness probes.
+
 ## 🏁 Quick Start
 
 ### 1. Set your LLM key
@@ -566,7 +572,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for coding standards and PR guidelines.
 <details>
 <summary><b>"Failed to fetch" in the browser</b></summary>
 
-The backend isn't running. Check the `vibe-trade serve` output for errors, or run `curl http://localhost:8787/skills` to verify the API is up.
+The backend isn't running. Check the `vibe-trade serve` output for errors, or run `curl http://localhost:8787/health` to verify the API is up. Use **Unlock API** in the UI before accessing skills.
 </details>
 
 <details>
