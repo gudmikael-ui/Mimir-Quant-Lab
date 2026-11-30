@@ -63,7 +63,11 @@ function isPositivePrice(price: number | undefined): price is number {
 export function processBar(state: EngineState, bar: OHLCBar, barIdx: number): EngineUpdate {
   let { balance } = state;
   const positions = [...state.positions];
-  const orders = [...state.orders];
+  let orders = state.orders;
+  function updateOrder(index: number, order: PerpOrder, status: PerpOrder["status"]) {
+    if (orders === state.orders) orders = [...orders];
+    orders[index] = { ...order, status };
+  }
   const closedTrades: PlaygroundTrade[] = [];
   const barTime = Number(bar.time);
   let openMargin = positions.reduce((sum, position) => sum + position.margin, 0);
@@ -72,7 +76,7 @@ export function processBar(state: EngineState, bar: OHLCBar, barIdx: number): En
     for (const [index, order] of orders.entries()) {
       if (order.status !== "pending" || order.type !== type) continue;
       if (!isValidOrder(order)) {
-        orders[index] = { ...order, status: "cancelled" };
+        updateOrder(index, order, "cancelled");
         continue;
       }
 
@@ -102,22 +106,19 @@ export function processBar(state: EngineState, bar: OHLCBar, barIdx: number): En
             positions.splice(i, 1);
           }
         }
-        orders[index] = {
-          ...order,
-          status: remainingSize < order.size ? "filled" : "cancelled",
-        };
+        updateOrder(index, order, remainingSize < order.size ? "filled" : "cancelled");
         continue;
       }
 
       if (balance - openMargin < openingCost(order)) {
-        orders[index] = { ...order, status: "cancelled" };
+        updateOrder(index, order, "cancelled");
         continue;
       }
       const position = openPositionFromOrder(order, price, barIdx, barTime);
       balance -= computeFees(order.size);
       openMargin += position.margin;
       positions.push(position);
-      orders[index] = { ...order, status: "filled" };
+      updateOrder(index, order, "filled");
     }
   }
 

@@ -1,41 +1,9 @@
-"""
-ApiErrorHandlerAgent — converts an unhandled API exception into a graceful,
-user-facing ChatResponse instead of a raw HTTP 500.
-
-Complements the existing error agents:
-  - QA Agent             — pre-execution static review of generated scripts
-  - ErrorHandlerAgent    — fixes a generated script after it crashes in the
-                           browser sandbox
-  - **ApiErrorHandlerAgent** (this one) — catches anything thrown out of a
-                           skill processor or the dispatch layer itself
-                           (encoding errors, LLM provider outages, type
-                           errors, key errors, network timeouts) and turns
-                           them into a structured chat reply with a clear
-                           cause, suggested action, and the full traceback
-                           tucked into `data` for debugging.
-
-Triggered from `services/api/routers/chat.py` — the entire `/chat` handler
-body is wrapped in `try / except` and any exception is routed here.
-
-Design goals:
-  - **Never crash the request** — even if this agent itself blows up, fall
-    back to a simple text reply with the raw exception class + first 200
-    chars of the message.
-  - **No LLM dependency** for the categorization step — pattern-match the
-    exception type/message offline so the user gets a useful response even
-    when the LLM provider is what broke.
-  - **Optional LLM polish** — if `llm_available()` and the error isn't
-    itself an LLM error, call the model to write 1-2 user-friendly
-    sentences of explanation.
-"""
+"""Categorize API failures without disclosing exception contents."""
 
 from __future__ import annotations
 
-import traceback
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
-
-from core.agents.llm_client import chat_completion, is_available as llm_available
+from typing import Any, Dict
 
 
 # ─── Categorization ─────────────────────────────────────────────────────────
@@ -48,7 +16,6 @@ class ErrorCategory:
     name: str                        # short slug, e.g. "encoding"
     title: str                       # user-facing one-liner
     suggested_action: str            # what to do next
-    is_llm_problem: bool = False     # if True, skip the LLM polish step
 
 
 def _categorize(exc: BaseException) -> ErrorCategory:
@@ -108,7 +75,7 @@ def _categorize(exc: BaseException) -> ErrorCategory:
     # error. Note: substring lists overlap with the timeout bucket above
     # (which is why isinstance(asyncio.TimeoutError) runs first).
     if any(s in msg_l for s in (
-        "openai", "anthropic", "groq", "ollama",
+        "model provider", "openai", "anthropic", "groq", "ollama",
         "401", "403", "429", "rate limit", "quota",
         "api key", "apikey", "authentication", "unauthorized",
         "connection", "timed out", "timeout", "read timeout",
@@ -123,7 +90,6 @@ def _categorize(exc: BaseException) -> ErrorCategory:
                 "is reachable. If you're rate-limited, wait a minute and "
                 "retry."
             ),
-            is_llm_problem=True,
         )
 
     # Missing dataset / store key
@@ -144,10 +110,7 @@ def _categorize(exc: BaseException) -> ErrorCategory:
             name="bug",
             title=f"Internal error: {name}.",
             suggested_action=(
-                "This looks like a code bug rather than something you did "
-                "wrong. The full traceback is in the server log. Try "
-                "re-running; if it happens consistently, please report it "
-                "with the message you sent."
+                "Retry the request. If the error repeats, report the operation and the error category."
             ),
         )
 
@@ -157,8 +120,7 @@ def _categorize(exc: BaseException) -> ErrorCategory:
             name="filesystem",
             title=f"A filesystem error occurred ({name}).",
             suggested_action=(
-                "The server couldn't read or write a file it needed. Check "
-                "the server log for the specific path."
+                "Check the server's configuration and file permissions."
             ),
         )
 
@@ -167,153 +129,27 @@ def _categorize(exc: BaseException) -> ErrorCategory:
         name="unknown",
         title=f"Unexpected error: {name}.",
         suggested_action=(
-            "The agents hit an unexpected condition. Try re-running; if it "
-            "happens again, the server log has the full traceback."
+            "Retry the request. If the error repeats, report the operation and the error category."
         ),
     )
 
 
-# ─── LLM polish (optional) ──────────────────────────────────────────────────
-
-
-_POLISH_SYSTEM = """You are a friendly error-explainer for a trading platform.
-A backend agent crashed. Given the exception class, the message, and a brief
-category description, write 1-2 sentences in plain English that:
-- Tell the user what likely went wrong (avoid jargon)
-- Reference the specific symbol/skill if mentioned in the original request
-
-Do NOT include a stack trace, do NOT add "I apologize", do NOT add a fake
-suggested fix. Just the explanation. Two sentences max.
-"""
-
-
-def _polish_with_llm(
-    exc: BaseException,
-    category: ErrorCategory,
-    user_message: str,
-    skill_id: Optional[str],
-) -> str:
-    """Call the LLM for a short user-facing explanation. Empty string on failure."""
-    if category.is_llm_problem or not llm_available():
-        return ""
-    try:
-        prompt = (
-            f"Exception class: {type(exc).__name__}\n"
-            f"Exception message: {str(exc)[:400]}\n"
-            f"Category: {category.name} ({category.title})\n"
-            f"User's original request: {user_message[:300]}\n"
-            f"Active skill: {skill_id or '(planner)'}\n"
-        )
-        text = chat_completion(
-            system_prompt=_POLISH_SYSTEM,
-            user_message=prompt,
-            temperature=0.2,
-            max_tokens=180,
-            timeout_s=15.0,
-        )
-        return (text or "").strip()
-    except Exception:  # noqa: BLE001
-        # The polish itself failed — degrade silently, the categorized
-        # response is already good enough.
-        return ""
-
-
-# ─── Public API ─────────────────────────────────────────────────────────────
-
-
 @dataclass
 class HandledError:
-    """The agent's verdict on an unhandled exception."""
-
-    reply: str                         # ready-to-send chat reply (markdown)
-    data: Dict[str, Any]               # diagnostic payload for the frontend
-    category: str                      # short slug for analytics
-    log_line: str                      # one-line summary for the server log
+    reply: str
+    data: Dict[str, Any]
+    category: str
 
 
-def handle_api_error(
-    exc: BaseException,
-    user_message: str = "",
-    skill_id: Optional[str] = None,
-    extra_context: Optional[Dict[str, Any]] = None,
-) -> HandledError:
-    """
-    Top-level entry point. Always returns a HandledError — never raises.
-
-    Args:
-        exc:           the exception that escaped the request handler
-        user_message:  the original chat message (lets the polish step
-                       reference the asset/skill the user asked about)
-        skill_id:      the skill that was dispatching when this blew up
-        extra_context: anything else the caller wants attached to data
-                       (e.g. dataset_id, plan steps so far)
-    """
+def handle_api_error(exc: BaseException) -> HandledError:
     try:
         category = _categorize(exc)
-        # Always log the full traceback to the server console so devs can
-        # diagnose. The user reply only includes class + message.
-        tb_text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-        # Use a Unicode-safe print — same problem this agent exists to
-        # solve for the user-facing path.
-        try:
-            print(f"[api_error_handler] caught {type(exc).__name__}: {str(exc)[:200]}\n{tb_text}", flush=True)
-        except UnicodeEncodeError:
-            print(
-                f"[api_error_handler] caught {type(exc).__name__}: "
-                f"{str(exc)[:200].encode('ascii', errors='replace').decode('ascii')}",
-                flush=True,
-            )
-
-        polish = _polish_with_llm(exc, category, user_message, skill_id)
-
-        # Build the reply
-        parts: List[str] = [f"**{category.title}**"]
-        if polish:
-            parts.append("")
-            parts.append(polish)
-        parts.append("")
-        parts.append(f"_{category.suggested_action}_")
-        parts.append("")
-        parts.append(f"```\n{type(exc).__name__}: {str(exc)[:400]}\n```")
-
-        log_line = (
-            f"[api_error_handler] category={category.name} "
-            f"exc={type(exc).__name__} skill={skill_id or '-'} "
-            f"msg={str(exc)[:150]!r}"
-        )
-
-        return HandledError(
-            reply="\n".join(parts),
-            data={
-                "error": {
-                    "category": category.name,
-                    "type": type(exc).__name__,
-                    "message": str(exc)[:1000],
-                    "skill_id": skill_id,
-                    "user_message_preview": user_message[:200],
-                    "extra": extra_context or {},
-                },
-            },
-            category=category.name,
-            log_line=log_line,
-        )
-    except Exception as meta_exc:  # noqa: BLE001
-        # Last-ditch fallback — even the handler itself blew up.
-        # Hard-code an ASCII-only message so we KNOW it'll print + send.
-        return HandledError(
-            reply=(
-                f"**Internal error.** The error handler itself failed.\n\n"
-                f"Original: `{type(exc).__name__}: {str(exc)[:200]}`\n"
-                f"Handler:  `{type(meta_exc).__name__}: {str(meta_exc)[:200]}`"
-            ),
-            data={
-                "error": {
-                    "category": "handler_meta_failure",
-                    "type": type(exc).__name__,
-                    "message": str(exc)[:500],
-                    "handler_exc": str(meta_exc)[:500],
-                },
-            },
-            category="handler_meta_failure",
-            log_line=f"[api_error_handler] meta-failure: {type(meta_exc).__name__}",
-        )
+    except Exception:
+        category = ErrorCategory("unknown", "Unexpected error.", "Retry the request.")
+    # Exception bodies, request previews and tracebacks can contain secrets.
+    print(f"[api_error_handler] category={category.name}", flush=True)
+    return HandledError(
+        reply=f"**{category.title}**\n\n_{category.suggested_action}_",
+        data={"error": {"category": category.name, "message": category.title}},
+        category=category.name,
+    )

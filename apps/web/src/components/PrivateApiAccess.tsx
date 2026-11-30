@@ -56,11 +56,11 @@ export function PrivateApiAccess() {
         {unlocked ? "Lock API" : "Unlock API"}
       </button>
       {show && (
-        <form onSubmit={unlock} className="absolute right-0 top-full z-50 mt-1 w-64 space-y-2 rounded border border-[var(--border)] bg-[var(--surface)] p-3 text-xs">
+        <form onSubmit={unlock} className="absolute right-0 top-full z-50 mt-1 w-52 space-y-2 rounded border border-[var(--border)] bg-[var(--surface)] p-3 text-xs">
           <label className="block">
             Private API token
             <input name="token" type="password" autoComplete="off" required minLength={32}
-              className="mt-1 block w-full rounded border border-[var(--border)] px-2 py-1" />
+              className="mt-1 block w-full rounded border border-[var(--border)] px-2 py-1 text-base" />
           </label>
           <button type="submit" disabled={pending} className="rounded bg-[var(--accent)] px-2 py-1 text-white">
             {pending ? "Verifying…" : "Unlock"}

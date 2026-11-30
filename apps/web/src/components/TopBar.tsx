@@ -66,11 +66,11 @@ export function TopBar({ onToggleSidebar, sidebarCollapsed }: TopBarProps) {
 
   return (
     <div
-      className="flex items-center gap-3 border-b px-4 h-11 shrink-0"
+      className="flex items-center gap-1 border-b px-2 sm:gap-3 sm:px-4 h-11 shrink-0"
       style={{ borderColor: "var(--border)", background: "var(--surface)" }}
     >
       {/* Active conversation title — replaces the brand+modes that moved to LeftSidebar */}
-      <div className="flex items-center gap-2 shrink-0 min-w-0">
+      <div className="flex items-center gap-2 min-w-0">
         <span
           className="text-[11px] font-semibold truncate max-w-[260px]"
           style={{ color: "var(--text-secondary)" }}
@@ -90,7 +90,7 @@ export function TopBar({ onToggleSidebar, sidebarCollapsed }: TopBarProps) {
           href={GITHUB_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors hover:bg-[var(--surface-2)]"
+          className="hidden items-center gap-1.5 rounded-md px-2 py-1 sm:flex text-[10px] font-semibold transition-colors hover:bg-[var(--surface-2)]"
           style={{
             color: "var(--text-secondary)",
             border: "1px solid var(--border)",

@@ -44,3 +44,24 @@ jobs:
         run: |
           ./node_modules/.bin/next build
           test -s out/index.html
+
+      - name: Verify long replay ledger and retained heap
+        run: node --expose-gc --import tsx tests/replayProfile.ts
+
+  webkit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps webkit
+      - run: npm run test:browser
+        env:
+          MIMIR_TEST_BROWSER: webkit

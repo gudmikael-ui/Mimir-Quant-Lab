@@ -94,18 +94,7 @@ async def chat(req: ChatRequest) -> ChatResponse:
         # truly unexpected stuff goes through the error-handler agent.
         raise
     except Exception as exc:
-        # Route every other exception through the ApiErrorHandlerAgent.
-        # It categorizes the failure (encoding, LLM provider, timeout,
-        # missing data, internal bug) and returns a structured chat
-        # reply so the user sees a helpful explanation instead of a raw
-        # 500. Full traceback always goes to the server log.
-        handled = await run_blocking(
-            handle_api_error,
-            exc,
-            user_message=message,
-            skill_id=mode if mode and mode != "auto" else None,
-            extra_context={"context_keys": list(context.keys())},
-        )
+        handled = handle_api_error(exc)
         return ChatResponse(
             reply=handled.reply,
             data=handled.data,
@@ -458,8 +447,8 @@ async def fetch_market_data(req: FetchDataRequest) -> dict:
             exchange=req.exchange,
         )
         return result
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to fetch {req.symbol}: {exc}") from exc
+    except Exception:
+        raise HTTPException(status_code=400, detail="Market data fetch failed. Check the symbol, provider and interval.") from None
 
 
 # ─── /fix-script — Error Handler Agent ──────────────────────────────────────

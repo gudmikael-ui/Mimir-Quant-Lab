@@ -294,9 +294,14 @@ def chat_completion(
                 flush=True,
             )
             time.sleep(delay)
-    # All retries exhausted — re-raise so the caller can decide what to do
-    assert last_err is not None
-    raise last_err
+    # Provider errors can contain response bodies and echoed credentials.
+    status = getattr(last_err, "status_code", None)
+    reason = {
+        401: "authentication rejected",
+        403: "access forbidden",
+        429: "rate limit or quota exceeded",
+    }.get(status, "request failed")
+    raise RuntimeError(f"Model provider: {reason}.") from None
 
 
 def chat_completion_json(

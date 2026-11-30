@@ -44,8 +44,23 @@ if not _env_file.exists():
         if (_search / ".env").exists():
             _env_file = _search / ".env"
             break
-if _env_file.exists():
-    load_dotenv(str(_env_file), override=True)
+def load_checkout_env(path: Path) -> None:
+    if not path.is_file():
+        return
+    # The process environment is authoritative for the security perimeter.
+    # Preserve the existing checkout precedence for other settings.
+    protected = {
+        key: os.environ[key]
+        for key in ("MIMIR_API_TOKEN", "MIMIR_ALLOWED_ORIGINS")
+        if key in os.environ
+    }
+    try:
+        load_dotenv(str(path), override=True)
+    finally:
+        os.environ.update(protected)
+
+
+load_checkout_env(_env_file)
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError

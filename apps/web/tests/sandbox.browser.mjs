@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { chromium } from "playwright";
+import { chromium, devices, webkit } from "playwright";
 import ts from "typescript";
 
 test("generated scripts use an opaque worker with restricted capabilities and bounded output", async () => {
@@ -9,12 +9,13 @@ test("generated scripts use an opaque worker with restricted capabilities and bo
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   });
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+  const useWebKit = process.env.MIMIR_TEST_BROWSER === "webkit";
+  const browser = await (useWebKit ? webkit : chromium).launch({
+    executablePath: useWebKit ? undefined : process.env.CHROMIUM_EXECUTABLE || undefined,
     headless: true,
   });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage(useWebKit ? devices["iPhone SE"] : undefined);
     await page.setContent("<main>Mimir sandbox regression</main>");
     await page.addScriptTag({ content: `(() => {
       const exports = {};

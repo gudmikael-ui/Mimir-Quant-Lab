@@ -28,7 +28,7 @@ export function PlaygroundControls() {
   if (total === 0) {
     return (
       <div
-        className="flex items-center gap-3 border-b px-3 py-1.5 text-[10px]"
+        className="flex flex-wrap items-center gap-2 border-b px-2 py-1.5 text-[10px] sm:gap-3 sm:px-3"
         style={{ borderColor: "var(--border)", background: "var(--surface)", color: "var(--text-muted)" }}
       >
         Load a dataset to begin replay.
@@ -112,17 +112,18 @@ export function PlaygroundControls() {
       </div>
 
       {/* Scrubber */}
-      <div className="flex flex-1 items-center gap-2">
+      <div className="flex min-w-24 flex-1 items-center gap-2">
         <span className="text-[9px] font-mono" style={{ color: "var(--text-muted)" }}>
           {idx}/{total - 1}
         </span>
         <input
           type="range"
+          aria-label="Replay position"
           min={0}
           max={Math.max(0, total - 1)}
           value={idx}
           onChange={(e) => setBarIndex(Number(e.target.value))}
-          className="flex-1 h-1 cursor-pointer"
+          className="min-w-0 flex-1 h-1 cursor-pointer"
           style={{ accentColor: "var(--accent)" }}
         />
       </div>
