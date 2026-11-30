@@ -49,6 +49,29 @@ test("private mobile staging keeps key controls visible and the token in memory"
       await page.getByRole("button", { name: "Unlock API" }).waitFor();
       await page.close();
     }
+
+    const workspace = await browser.newPage({ ...devices["iPhone SE"], ignoreHTTPSErrors: true });
+    await workspace.route("https://api.github.com/**", (route) => route.abort());
+    await workspace.goto(url);
+    await workspace.getByTitle("Show sidebar").last().tap();
+    await workspace.getByTitle("Add", { exact: true }).tap();
+    await workspace.getByRole("button", { name: /^Dataset/ }).tap();
+    const rows = Array.from({ length: 24 }, (_, i) => `${1700000000 + 60 * i},100,102,99,101,10`);
+    await workspace.locator('input[type=file]').setInputFiles({
+      name: "offline-fixture.csv", mimeType: "text/csv",
+      buffer: Buffer.from(["time,open,high,low,close,volume", ...rows].join("\n")),
+    });
+    await workspace.getByRole("button", { name: /^offline-fixture.csv/ }).tap();
+    await workspace.getByRole("button", { name: "Close sidebar", exact: true }).tap();
+    await workspace.getByTitle("Show sidebar").first().tap();
+    await workspace.getByRole("button", { name: "Playground", exact: true }).tap();
+    await workspace.getByTitle("Hide sidebar").first().tap();
+    const range = workspace.getByRole("slider", { name: "Replay position" });
+    const start = Number(await range.inputValue());
+    await workspace.getByTitle("Step forward").tap();
+    assert.equal(Number(await range.inputValue()), start + 1);
+    await range.fill("0");
+    assert.equal(await range.inputValue(), "0");
   } finally {
     await browser.close();
   }

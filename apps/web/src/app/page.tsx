@@ -196,8 +196,19 @@ export default function Home() {
           />
         )}
         {!sidebarCollapsed && (
-          <div className="flex-1 min-w-0 overflow-hidden">
-            <RightSidebar />
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            {isNarrow && (
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                className="shrink-0 self-end px-3 py-2 text-xs text-[var(--text-secondary)]"
+              >
+                Close sidebar
+              </button>
+            )}
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <RightSidebar />
+            </div>
           </div>
         )}
       </div>
