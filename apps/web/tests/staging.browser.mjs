@@ -46,6 +46,25 @@ test("private mobile staging keeps key controls visible and the token in memory"
         [document.cookie, JSON.stringify(localStorage), JSON.stringify(sessionStorage), location.href]
           .some((source) => source.includes(value)), token), false);
       if (process.env.MIMIR_STAGING_EXPECT_QUOTES === "1" && device === "iPhone SE") {
+        await page.getByRole("button", { name: "Research", exact: true }).tap();
+        const research = page.getByRole("dialog", { name: "Canonical strategy research" });
+        await research.getByLabel("XAUUSD snapshot").selectOption({ label: "Fixture / Synthetic lab · Synthetic" });
+        await research.getByLabel("Strategy hypothesis").selectOption("flat-benchmark");
+        await research.getByRole("button", { name: "Run canonical backtest" }).tap();
+        await research.getByRole("heading", { name: "Canonical research results" }).waitFor();
+        await research.getByText(/Synthetic quote data/).waitFor();
+        await research.getByRole("img", { name: "Equity curve" }).waitFor();
+        await research.getByText("No positions filled.").waitFor();
+        await research.getByText(/2 missing UTC minute buckets/).waitFor();
+        await research.getByLabel("Strategy hypothesis").selectOption("long-5-bar-benchmark");
+        await research.getByRole("button", { name: "Run canonical backtest" }).tap();
+        await research.getByText(/entry-1 · buy · open/).waitFor();
+        const researchRect = await research.boundingBox();
+        assert.ok(researchRect.x >= 0 && researchRect.x + researchRect.width <= mobileWidth + 1);
+        const exported = page.waitForEvent("download");
+        await research.getByRole("button", { name: "Export ledger and equity JSON" }).tap();
+        assert.match((await exported).suggestedFilename(), /^mimir-research-[0-9a-f]{64}\.json$/);
+        await research.getByRole("button", { name: "Close research" }).tap();
         await page.getByTitle("Show sidebar").last().tap();
         await page.getByTitle("Add", { exact: true }).tap();
         await page.getByRole("button", { name: /^Dataset/ }).tap();

@@ -47,12 +47,13 @@ class Position:
 
 
 class ExecutionLedger:
-    def __init__(self, profile: BrokerProfile, initial_balance: Decimal):
+    def __init__(self, profile: BrokerProfile, initial_balance: Decimal, *, exposure_limit: Decimal | None = None):
         self.profile = profile
         self.quantum = Decimal(10) ** -profile.currency_decimals
         if initial_balance != self.money(initial_balance):
             raise ExecutionError("Starting balance exceeds account-currency precision.")
         self.cash = initial_balance
+        self.exposure_limit = exposure_limit
         self.positions: dict[str, Position] = {}
         self.orders: dict[str, Order] = {}
         self.ledger: list[dict] = []
@@ -301,6 +302,12 @@ class ExecutionLedger:
                 if available < self.margin(lots, price) + new_reserve + fee + equity_hit:
                     self.cancel(order_id, quote, "insufficient_fill_margin")
                     continue
+                if self.exposure_limit is not None:
+                    total_lots = lots + sum((pos.lots for pos in self.positions.values()), ZERO)
+                    risk_equity = account["equity"] - equity_hit - fee
+                    if self.value(total_lots, max(quote.ask, price)) > self.exposure_limit * risk_equity:
+                        self.cancel(order_id, quote, "exposure_limit")
+                        continue
                 if sum(len(pos.tranches) for pos in self.positions.values()) >= MAX_OPEN_TRANCHES:
                     raise ExecutionError("Execution exceeds 512 open fill tranches.")
                 self.cash -= fee
@@ -317,6 +324,13 @@ class ExecutionLedger:
             if self.liquidate_if_needed(quote):
                 break
         return capacity
+
+    def observe(self, action: Submission | Cancellation, quote: Quote):
+        if isinstance(action, Cancellation):
+            self.cancellations.append(action.order_id)
+            self.record(quote, "cancel_requested", order_id=action.order_id)
+        else:
+            self.submit(action, quote)
 
     def process(self, quote: Quote, previous: Quote | None):
         for order_id in self.cancellations:
@@ -378,11 +392,7 @@ def _run(store: QuoteStore, request: ExecutionRequest) -> dict:
             check_budget()
         ledger.process(quote, previous)
         for action in actions_by_event[quote.key]:
-            if isinstance(action, Cancellation):
-                ledger.cancellations.append(action.order_id)
-                ledger.record(quote, "cancel_requested", order_id=action.order_id)
-            else:
-                ledger.submit(action, quote)
+            ledger.observe(action, quote)
         previous = quote
     manifest = wire({
         "engine_version": ENGINE_VERSION, "dataset_id": request.dataset_id,

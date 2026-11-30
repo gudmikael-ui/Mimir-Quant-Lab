@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ResearchWorkspace } from "@/components/ResearchWorkspace";
 import { PrivateApiAccess } from "@/components/PrivateApiAccess";
 import { useStore } from "@/store/useStore";
 
@@ -63,6 +64,7 @@ export function TopBar({ onToggleSidebar, sidebarCollapsed }: TopBarProps) {
   const conversations = useStore((s) => s.conversations);
   const activeConversation = conversations.find((c) => c.id === activeConversationId);
   const stars = useGitHubStars();
+  const [researchOpen, setResearchOpen] = useState(false);
 
   return (
     <div
@@ -84,7 +86,12 @@ export function TopBar({ onToggleSidebar, sidebarCollapsed }: TopBarProps) {
 
       {/* Right cluster */}
       <div className="flex items-center gap-1.5 shrink-0">
+        <button type="button" onClick={() => setResearchOpen(true)}
+          className="rounded border border-[var(--border)] px-2 py-1 text-[10px]">
+          Research
+        </button>
         <PrivateApiAccess />
+        {researchOpen && <ResearchWorkspace close={() => setResearchOpen(false)} />}
         {/* GitHub star badge — opens the repo in a new tab */}
         <a
           href={GITHUB_URL}

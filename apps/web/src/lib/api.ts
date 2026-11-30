@@ -454,3 +454,26 @@ export async function analyze(
     body: JSON.stringify({ dataset_id: datasetId, analyses }),
   });
 }
+
+export interface ResearchResult {
+  result_sha256: string;
+  manifest: { profile: { name: string; account_currency: string }; strategy: { name: string } };
+  data: { source: string; venue: string; synthetic: boolean; missing_minute_buckets: number };
+  metrics: Record<string, string | number | null>;
+  equity: { ts_us: number; equity: string; drawdown: string }[];
+  trades: { position_id: string; side: string; status: string; opened_at_us: number;
+    net_booked_pnl: string; r_multiple: string | null }[];
+  ledger: unknown[];
+  skips: { reason: string }[];
+}
+
+export function listResearchPresets(): Promise<{
+  strategies: { name: string }[];
+  profiles: string[];
+}> {
+  return request("/research/presets");
+}
+
+export function runCanonicalResearch(input: object): Promise<ResearchResult> {
+  return request("/research/run", { method: "POST", body: JSON.stringify(input) });
+}

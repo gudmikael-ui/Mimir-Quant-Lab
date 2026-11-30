@@ -1,0 +1,21 @@
+{
+  "description": "Synthetic XAUUSD. Two lots fill at ask 102 plus 0.25 slippage. The target limit fills at 105. Gross (105-102.25)*2 = 5.50, two 0.10 fees leave 5.30. Low equity 100-0.10+(101-102.25)*2 = 97.40.",
+  "quotes": [[100, 101], [100, 101], [101, 102], [105, 106]],
+  "equity": ["100", "100", "97.4", "105.3"],
+  "fills": [["entry", "2", "102.25", "0.1"], ["exit", "2", "105", "0.1"]],
+  "metrics": {
+    "gross_realized_pnl": "5.5",
+    "net_pnl": "5.3",
+    "net_booked_pnl": "5.3",
+    "max_drawdown": "2.6",
+    "max_drawdown_fraction": "0.026",
+    "commissions": "0.2",
+    "peak_gross_exposure": "204",
+    "expectancy": "5.3",
+    "closed_trades": 1,
+    "win_rate": "1",
+    "sharpe": null,
+    "sortino": null,
+    "profit_factor": null
+  }
+}

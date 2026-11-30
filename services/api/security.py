@@ -18,7 +18,7 @@ PUBLIC_GET = frozenset({"/", "/health", "/api/status", "/favicon.ico", "/file.sv
                         "/next.svg", "/vercel.svg", "/window.svg"})
 LARGE_UPLOADS = frozenset({"/sync-dataset", "/upload"})
 RESEARCH_ROUTES = frozenset({"/debate", "/chat", "/plan", "/interview", "/generate-pattern",
-                             "/generate-strategy", "/fix-script", "/fetch-data", "/execution/run"})
+                             "/generate-strategy", "/fix-script", "/fetch-data", "/execution/run", "/research/run"})
 MAX_BODY = 512 * 1024
 MAX_UPLOAD = 8 * 1024 * 1024
 MAX_IN_FLIGHT = 4
