@@ -24,15 +24,19 @@ The synthetic golden ledger buys two lots at 102.25 and closes at its 105.00 lim
 | Chromium script sandbox | PASS — existing generated-script capability and output sandbox regression. |
 | Legacy replay | PASS — 60,000 bars and 400 archived orders. Local sample took 425 ms forward, 4 ms rewind and 328 ms for the alternate timeline. Retained heap was about 24 MiB before, 45 MiB after forward and 53 MiB after the alternate run. |
 | Next.js production and release-style static builds | PASS — both build modes and static entry point. |
-| Private HTTPS mobile staging | PASS — iPhone-size Chromium viewports, token isolation, synthetic quote selection, research run and export, and legacy CSV import/replay. The first run exposed a token field off-screen on iPhone SE after adding the Research button. Moving the button restored the viewport layout. |
-| Hosted GitHub Actions | Pending implementation branch verification. |
+| Private HTTPS mobile staging | PASS — iPhone-size Chromium viewports, token isolation, synthetic quote selection, research run and export, and legacy CSV import/replay. The flat and long benchmark runs verified the empty state, open trade history, data gap warning and export. The first run exposed a token field off-screen on iPhone SE after adding the Research button. Moving the button restored the viewport layout. |
+| Release packaging | PASS — Python wheel and source distribution built. The installed wheel exposed all seven research presets. |
+| Targeted ESLint | New and research-specific files passed. Including TopBar reports the existing star-cache `set-state-in-effect` error, reproduced on unmodified Phase 2B. |
+| Hosted GitHub Actions | PASS — API, web and Linux WebKit jobs succeeded for implementation commit `2a1dea081d3f8335b7a0353ef33542d3bc115fd6`. Web job covered both builds. WebKit ran the authenticated mobile research, export and legacy-replay flow. [Development checks](https://github.com/gudmikael-ui/Mimir-Quant-Lab/actions/runs/46519405333) |
 | Physical iPhone Safari | OPEN — browser emulation does not verify a physical device. |
+
+The local 50,000-quote synthetic flat benchmark ingested in approximately 0.86 seconds and ran in 0.75 seconds. The compact result was 6.34 MiB. Process peak RSS for the combined import and run was about 206 MiB. This example measures a flat strategy on this machine and does not bound all profiles or the browser heap.
 
 ## Modeling assumptions and open gates
 
 - The tape models one XAUUSD quote venue at a time with fictional account profiles. Spreads, gaps, financing, slippage, modeled liquidity and costs follow the canonical engine. Trading212 product, financing, margin and fill specifications remain unverified. No broker connections were used.
 - Genuine historical XAUUSD qualification remains open. Phase 2B recorded proxy CONNECT 403 for official Dukascopy and HistData sources. This phase used labeled synthetic fixtures and did not acquire vendor data. Rights, coverage, precision and timestamp semantics need validation before market inference. [Data sources](DATA_SOURCES.md)
-- A missing minute conservatively resets all indicator histories. This can suppress higher-timeframe signals across ordinary venue closures. Metrics use sampled event marks, estimated risk, and observed near-midnight calendar-day equity for ratios. Loss and exposure thresholds cannot guarantee a fill through a gap. The test fixture's one profitable synthetic trade does not establish strategy validity.
+- A missing minute conservatively resets all indicator histories. This can suppress higher-timeframe signals across ordinary venue closures. Metrics use sampled event marks, estimated risk, and observed near-midnight calendar-day equity for ratios. Loss and exposure thresholds cannot guarantee a fill through a gap. The synthetic fixtures validate calculation and timing.
 - Results are content-addressed and replayable from an immutable input snapshot. Server responses are stateless and the optional archive protects against application overwrite. Operators govern out-of-band file edits, retention and permissions. Open positions remain marked at the end.
 - Physical iPhone validation and repository licensing remain open. No license terms changed. No parameter optimization, Monte Carlo, autonomous agents, paid APIs or live trading were introduced.
 
