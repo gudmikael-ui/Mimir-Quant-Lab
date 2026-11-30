@@ -19,7 +19,7 @@
 - **76 pytest cases passed** on the Python 3.12 locked environment. Coverage includes offset equivalence, invalid offsets, exact fields and scales, both file formats, duplicates and conflicting updates, concurrent increments, immutable snapshot retrieval, all timeframes, DST transitions, session filtering, causality, private API access, chat and CLI identity.
 - **14 TypeScript cases passed**, including preservation of imported bars when existing chart controls try to resample them.
 - Both frontend builds, the Chromium sandbox check, the 60,000-bar replay profile and local HTTPS staging passed. The staging test selected a synthetic XAUUSD feed at 5m/London, verified the venue/bid label and quality warnings on the iPhone SE viewport, and tested existing CSV import and replay. The test also checks the iPhone 13 login viewport.
-- The hosted workflow runs the same XAUUSD staging check in Linux WebKit. Physical iPhone Safari remains unverified.
+- Hosted Python and Linux WebKit passed for implementation commit `ea733575a8a17832768a0bcf4c84e17807f2913b`, including XAUUSD staging. The separate web job failed at static export with exit code 1. Public annotations did not expose its cause, and static export passed both locally and in the hosted WebKit job. A repeat workflow was requested. Physical iPhone Safari remains unverified. [First hosted run](https://github.com/gudmikael-ui/Mimir-Quant-Lab/actions/runs/46481275103)
 
 ### Reproduce
 
