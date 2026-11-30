@@ -37,7 +37,8 @@ These are separate deterministic treatments of the same labeled synthetic price 
 | Chromium script sandbox | PASS — 1 test. |
 | Legacy replay profile | PASS — 60,000 bars and 400 archived orders. Approximately 529 ms forward, 5 ms rewind and 461 ms alternate timeline. Retained heap roughly 24 MiB before, 45 MiB after forward and 53 MiB after alternate replay. Local measurement. |
 | Next.js production build | PASS after replacing the remote fonts. The first attempt failed at JetBrains Mono stylesheet resolution. |
-| Release-style Next.js static export | Checked with `EXPORT=1 ./node_modules/.bin/next build`, the CI entry point. The pre-existing `npm run export` alias fails because `cross-env` is absent. |
+| Release-style Next.js static export | PASS via the CI entry point and `npm run export` after declaring the entry point’s missing `cross-env` dependency. Verified both font notices in the exported bundle. |
+| Private HTTPS staging in Chromium | PASS — authenticated iPhone-size viewports, imported synthetic XAUUSD chart, and existing replay. |
 | Hosted CI | Awaiting branch workflow verification. |
 | Physical iPhone Safari | UNVERIFIED — a physical device was unavailable. |
 
