@@ -35,7 +35,7 @@ load_user_env(override=False)
 # Fire a background PyPI version check. The atexit hook prints a one-line
 # banner if a newer version is found. Respects VIBE_TRADE_SKIP_UPDATE_CHECK
 # and CI env vars — never nags in automated runs.
-if sys.argv[1:2] not in (["market-data"], ["fetch"], ["execution"], ["research"], ["optimization"]):
+if sys.argv[1:2] not in (["market-data"], ["fetch"], ["execution"], ["research"], ["optimization"], ["monte-carlo"]):
     maybe_notify_update()
 
 console = Console()
@@ -66,11 +66,13 @@ from vibe_trade.market_data_cmd import market_data_app
 from vibe_trade.execution_cmd import execution_app
 from vibe_trade.research_cmd import research_app
 from vibe_trade.optimization_cmd import optimization_app
+from vibe_trade.monte_carlo_cmd import monte_carlo_app
 
 app.add_typer(market_data_app, name="market-data")
 app.add_typer(execution_app, name="execution")
 app.add_typer(research_app, name="research")
 app.add_typer(optimization_app, name="optimization")
+app.add_typer(monte_carlo_app, name="monte-carlo")
 
 
 # ─── version ─────────────────────────────────────────────────────────────

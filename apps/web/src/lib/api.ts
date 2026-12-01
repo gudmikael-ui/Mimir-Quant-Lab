@@ -530,3 +530,67 @@ export function getOptimization(id: string): Promise<OptimizationState> {
 export function listOptimizations(): Promise<Pick<OptimizationState, "experiment_id" | "status">[]> {
   return request("/optimization/history");
 }
+
+export interface RiskProbability {
+  probability: number;
+  wilson_interval: [number, number];
+}
+
+interface RiskDistribution {
+  mean: number;
+  quantiles: number[];
+  min: number;
+  max: number;
+}
+
+interface RiskHistogram {
+  edges: number[];
+  counts: number[];
+}
+
+export interface RiskScenario {
+  name: string;
+  account_currency: string;
+  feasibility: string;
+  terminal_equity: RiskDistribution;
+  maximum_drawdown: RiskDistribution;
+  terminal_histogram: RiskHistogram;
+  drawdown_histogram: RiskHistogram;
+  depletion: RiskProbability;
+  liquidation: RiskProbability;
+  target: RiskProbability | null;
+  infeasible: RiskProbability;
+  no_execution: RiskProbability;
+  exceeds_drawdown: (RiskProbability & { threshold: number })[];
+  loss_tail: { value_at_risk: number; expected_shortfall: number };
+  losing_streak: RiskDistribution;
+  time_underwater: RiskDistribution;
+  completed_recovery_duration: RiskDistribution | null;
+  fan: { opportunities: number[]; percentiles: number[]; series: number[][] };
+}
+
+export interface MonteCarloState {
+  simulation_id: string;
+  status: "running" | "paused" | "complete" | "failed";
+  completed_paths: number;
+  error?: string;
+  manifest: { spec: { paths: number; method: string }; source: { synthetic: boolean; kind: string; development_rejections?: string[] }; sample_size: number };
+  result?: { confidence: string; scenarios: RiskScenario[]; uncertainty: string; limitations: string[] };
+  result_sha256?: string;
+}
+
+export function startMonteCarlo(plan: object): Promise<MonteCarloState> {
+  return request("/monte-carlo/start", { method: "POST", body: JSON.stringify(plan) });
+}
+
+export function monteCarloAction(action: "step" | "pause", id: string): Promise<MonteCarloState> {
+  return request(`/monte-carlo/${action}`, { method: "POST", body: JSON.stringify({ simulation_id: id }) });
+}
+
+export function getMonteCarlo(id: string): Promise<MonteCarloState> {
+  return request(`/monte-carlo/${encodeURIComponent(id)}`);
+}
+
+export function listMonteCarlo(): Promise<Pick<MonteCarloState, "simulation_id" | "status">[]> {
+  return request("/monte-carlo/history");
+}
