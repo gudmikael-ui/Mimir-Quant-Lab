@@ -27,7 +27,8 @@ The synthetic promotion and risk gate tests prevent high returns or custom weigh
 | Legacy replay | PASS — 60,000 bars and 400 archived orders. Local sample about 479 ms forward and 355 ms for the alternate timeline. |
 | Production and static export | PASS — both Next.js builds. |
 | Private HTTPS mobile staging | PASS — Chromium iPhone-size viewports, strategy registration, lifecycle event, custom-weight ranking, blocked synthetic gate and JSON export. The first run used an overly strict selector for the strategy menu; the final check scopes it to the candidate row. |
-| Hosted Actions | Pending implementation branch verification. |
+| Offline CLI and packaging | PASS — registration, canonical OOS replay, blocked eligibility and immutable retrieval. The wheel and source distribution built, and the wheel contains the registry, CLI and static app. |
+| Hosted Actions | PASS — hosted API, web and Linux WebKit jobs succeeded on implementation commit `dc739d01b0cbec9dc8a291ff32e970b698bb0857`. The web job ran both production builds. WebKit passed the authenticated mobile registry, governance evaluation and export flow. [Development checks](https://github.com/gudmikael-ui/Mimir-Quant-Lab/actions/runs/46622606665) |
 
 ## Open gates
 
