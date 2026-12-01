@@ -25,9 +25,11 @@ The Friday-to-Monday closure fixture confirms that ordinary missing-minute gaps 
 | Chromium sandbox and legacy replay | PASS — 60,000 bars and 400 archived orders. Approximately 476 ms forward, 4 ms rewind and 364 ms for the alternate branch locally. Retained heap near 24 MiB before, 45 MiB after forward and 53 MiB after the branch. |
 | Next.js production and static export builds | PASS — both. |
 | Private HTTPS mobile staging | PASS — Chromium iPhone-size viewports, pause/resume, insufficient-sample outcome, sensitivity and export. Initial staging exposed a history ID serialization mismatch, fixed and covered by the private API test. |
-| Hosted Actions | Pending the implementation branch run. |
+| Offline CLI | PASS — create, run, export and return the same recorded holdout on repetition. |
+| Targeted ESLint | PASS — changed frontend components, API client and staging test. |
+| Hosted Actions | PASS — API, web and Linux WebKit jobs on implementation commit `ec466f04f1388c5fe7cbaf90bfe19b5a800c3135`. Hosted web ran both builds. Linux WebKit passed private HTTPS mobile optimization, pause, resume, sensitivity and export. [Development checks](https://github.com/gudmikael-ui/Mimir-Quant-Lab/actions/runs/46543926691) |
 
-Local bounded benchmark with 11,461 one-second synthetic quotes, two candidates and two folds. The cold run completed 42 jobs in 1.16 s. The equivalent rerun reused all 42 tasks and took 0.26 s. Process peak RSS during import, cold and warm runs was about 133 MiB. The compact experiment result was about 60 KiB. These are observations for this fixture and machine.
+Local bounded benchmark with 11,461 one-second synthetic quotes, two candidates and two folds. The cold run completed 42 jobs in 1.24 s. The equivalent rerun reused all 42 tasks and took 0.32 s. Process peak RSS during import, cold and warm runs was about 135 MiB. The compact experiment result was about 60 KiB. These are observations for this fixture and machine.
 
 ## Open gates and limitations
 
