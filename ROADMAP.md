@@ -35,3 +35,16 @@ The original milestones are retained below for traceability. [Phase 1 results](P
 4. Add one fictional prop policy and one seeded Monte Carlo report after the deterministic ledger is trustworthy.
 
 Offline fonts are optional hardening now that both builds pass. If predictable builds without font CDN access become a requirement, vendor pinned, license-reviewed fonts with `next/font/local` and test both build modes offline. Use [AUDIT.md](AUDIT.md) for the proposed sources and acceptance checks.
+
+## Phases 5 and 6
+
+| Phase | Scope | Acceptance gate |
+| --- | --- | --- |
+| Phase 5A · AI Research Agents | Add offline-first agents that read versioned research artifacts and submit bounded, reviewable tasks. Separate evidence, assumptions and generated hypotheses. | Evaluation on frozen tasks beats a deterministic baseline. Calls, provenance, budgets, and human approvals are auditable. |
+| Phase 5B · Autonomous Strategy Discovery | Generate declarative hypotheses with explicit lineage, parameter limits and novelty checks. | Candidates pass reproducible research and risk gates on development data. An independent holdout remains under operator control. |
+| Phase 5C · Evolutionary Strategy Development | Evolve candidate populations with reproducible seeds, ancestry and capped evaluation budgets. | Measure selection bias and stability against frozen baselines. Preserve failed generations and never tune on reserved data. |
+| Phase 5D · Adaptive Strategy Selection and Continuous Learning | Research causal routing with cash as a selectable outcome, explicit policy freezes and versioned update windows. | Independently compare prospective routing with fixed allocations and no-trade, including costs, shared-account risk, rollback and the effect of regime drift. |
+| Phase 6A · Continuous Paper Trading | Run a private paper-only service with canonical accounting, reconciliation and operator pause controls. | Demonstrate restart recovery, failure isolation, frozen policy rollout and deterministic position reconciliation on qualified data. |
+| Phase 6B · Private Deployment | Package and operate the bounded research and paper stack on approved private infrastructure. | Verify backup restore, authenticated access, secret rotation, resource budgets, audit exports and observed operating costs. |
+
+Rights-cleared historical XAUUSD data, Trading212 conditions, physical iPhone Safari and software repository licensing remain open. Phase 4B adds local governance and portfolio research only. [Phase 4B report](PHASE_4B_REPORT.md)

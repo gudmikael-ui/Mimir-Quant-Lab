@@ -112,6 +112,33 @@ test("private mobile staging keeps key controls visible and the token in memory"
         const riskExport = page.waitForEvent("download");
         await research.getByRole("button", { name: "Export risk simulation JSON" }).tap();
         assert.match((await riskExport).suggestedFilename(), /^mimir-risk-[0-9a-f]{64}\.json$/);
+        await research.getByRole("button", { name: "Strategy governance" }).tap();
+        const governance = research.getByRole("region", { name: "Portfolio governance workspace" });
+        await governance.getByText("Strategy registry", {exact: true}).tap();
+        await governance.getByLabel("Registration reason").fill("Synthetic mobile staging fixture");
+        const registerPending = page.waitForResponse((response) => response.url().endsWith("/governance/register"));
+        await governance.getByRole("button", { name: "Register strategy" }).tap();
+        const registered = await registerPending;
+        assert.equal(registered.status(), 200, await registered.text());
+        const asset = (await registered.json()).strategy_id;
+        await governance.getByText("Strategy lifecycle", {exact: true}).tap();
+        await governance.getByLabel("Lifecycle reason").fill("Review offline hypothesis");
+        await governance.getByRole("button", { name: "Record lifecycle decision" }).tap();
+        await governance.getByText("Lifecycle decision recorded").waitFor();
+        await governance.getByLabel("Scoring profile").selectOption("custom");
+        await governance.getByLabel("Custom weights (JSON)").fill(JSON.stringify({
+          capital_protection: 50, net_returns: 15, consistency: 15, market_adaptability: 10, execution_feasibility: 10,
+        }));
+        await governance.getByRole("group", {name: "Strategy 1"}).getByLabel("Registered strategy").selectOption(asset);
+        await governance.getByLabel("Fold-test experiment").selectOption((await started.json()).experiment_id);
+        await governance.getByRole("button", { name: "Evaluate strategies" }).tap();
+        await governance.getByRole("heading", { name: "Strategy leaderboard" }).waitFor();
+        await governance.getByText(/Synthetic data · Diagnostic scores only/).waitFor();
+        await governance.getByRole("region", { name: "Portfolio analysis" }).waitFor();
+        await governance.getByText("Blocked", {exact: true}).waitFor();
+        const governanceExport = page.waitForEvent("download");
+        await governance.getByRole("button", { name: "Export governance JSON" }).tap();
+        assert.match((await governanceExport).suggestedFilename(), /^mimir-governance-[0-9a-f]{64}\.json$/);
         await research.getByRole("button", { name: "Close research" }).tap();
         await page.getByTitle("Show sidebar").last().tap();
         await page.getByTitle("Add", { exact: true }).tap();

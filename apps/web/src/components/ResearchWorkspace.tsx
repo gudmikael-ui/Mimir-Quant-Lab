@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { hasPrivateApiAccess, listQuoteFeeds, listResearchPresets, runCanonicalResearch,
   startOptimization, type ResearchResult, type OptimizationState } from "@/lib/api";
+import { GovernancePanel } from "@/components/GovernancePanel";
 import { MonteCarloPanel } from "@/components/MonteCarloPanel";
 import { OptimizationPanel, defaultOptimizationPlan } from "@/components/OptimizationPanel";
 import { seriesPoints } from "@/lib/researchChart";
@@ -110,7 +111,7 @@ export function ResearchWorkspace({ close }: { close: () => void }) {
   const [end, setEnd] = useState("");
   const [preset, setPreset] = useState("");
   const [config, setConfig] = useState("");
-  const [mode, setMode] = useState<"backtest" | "optimization" | "monte-carlo">("backtest");
+  const [mode, setMode] = useState<"backtest" | "optimization" | "monte-carlo" | "governance">("backtest");
   const [plan, setPlan] = useState(defaultOptimizationPlan);
   const [experiment, setExperiment] = useState<OptimizationState>();
   const [result, setResult] = useState<ResearchResult>();
@@ -163,10 +164,12 @@ export function ResearchWorkspace({ close }: { close: () => void }) {
         <button type="button" className={button} aria-pressed={mode === "backtest"} onClick={() => setMode("backtest")}>Single backtest</button>
         <button type="button" className={button} aria-pressed={mode === "optimization"} onClick={() => setMode("optimization")}>Walk-forward optimization</button>
         <button type="button" className={button} aria-pressed={mode === "monte-carlo"} onClick={() => setMode("monte-carlo")}>Monte Carlo risk</button>
+        <button type="button" className={button} aria-pressed={mode === "governance"} onClick={() => setMode("governance")}>Strategy governance</button>
       </div>
       {!hasPrivateApiAccess() && <p className="mt-4">Close this workspace and unlock the private API to run research.</p>}
       {hasPrivateApiAccess() && mode === "monte-carlo" && <MonteCarloPanel />}
-      {hasPrivateApiAccess() && mode !== "monte-carlo" && (
+      {hasPrivateApiAccess() && mode === "governance" && <GovernancePanel initialStrategy={config} />}
+      {hasPrivateApiAccess() && (mode === "optimization" || mode === "backtest") && (
         <form className="my-4 space-y-3" onSubmit={run}>
           <label className="block text-sm">XAUUSD snapshot
             <select required className={field} value={feed?.id ?? ""} onChange={(event) => {

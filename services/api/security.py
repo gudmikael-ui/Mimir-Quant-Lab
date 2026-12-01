@@ -20,7 +20,7 @@ LARGE_UPLOADS = frozenset({"/sync-dataset", "/upload"})
 RESEARCH_ROUTES = frozenset({"/debate", "/chat", "/plan", "/interview", "/generate-pattern",
                              "/generate-strategy", "/fix-script", "/fetch-data", "/execution/run", "/research/run"})
 COMPUTE_ROUTES = frozenset({"/optimization/start", "/optimization/step", "/optimization/holdout",
-                            "/monte-carlo/start", "/monte-carlo/step"})
+                            "/monte-carlo/start", "/monte-carlo/step", "/governance/evaluate"})
 MAX_BODY = 512 * 1024
 MAX_UPLOAD = 8 * 1024 * 1024
 MAX_IN_FLIGHT = 4

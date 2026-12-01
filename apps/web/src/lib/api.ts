@@ -488,7 +488,7 @@ export interface OptimizationState {
     data: { synthetic: boolean; venue: string };
     budget: { max_evaluations: number; max_quote_visits: number };
     spec: { dimensions: { path: string }[]; research: { strategy: { name: string }; snapshot_sha256: string } };
-    candidates: { key?: string; coordinates: number[]; parameters: Record<string, string>; rejected?: string }[];
+    candidates: { key?: string; coordinates: number[]; parameters: Record<string, string>; rejected?: string; strategy?: object }[];
     holdout: [number, number];
   };
   result?: {
@@ -593,4 +593,53 @@ export function getMonteCarlo(id: string): Promise<MonteCarloState> {
 
 export function listMonteCarlo(): Promise<Pick<MonteCarloState, "simulation_id" | "status">[]> {
   return request("/monte-carlo/history");
+}
+
+export interface RegisteredStrategy {
+  strategy_id: string;
+  strategy: { name: string };
+  parents: string[];
+  history: { event_id: string; previous: string | null; state: string; reason: string; evidence: string | null }[];
+}
+
+export interface GovernanceResult {
+  evaluation_id: string;
+  eligible_pareto_front: string[];
+  ranking: {
+    strategy_id: string; name: string; eligible: boolean; synthetic: boolean;
+    scores: { score: string; components: Record<string, { normalized: string | null; weight_percent: number; contribution: string }> };
+    metrics: { geo: string | null; drawdown: string | null; feasibility: string | null };
+    gates: { gate: string; observed: string | number | boolean | null; threshold: string | number | boolean; comparison: string; passed: boolean }[];
+    returns: { annual: Record<string, { net_return: string | null; observed_days: number }> };
+    regimes: Record<string, { closed_trades: number; net_booked_pnl: string }>;
+    development_rejections: string[];
+  }[];
+  portfolio: {
+    correlations: { left: string; right: string; observations: number; pearson: string | null; same_snapshot: boolean }[];
+    single_strategy: { strategy_id: string; net_pnl: string }[];
+    rejection?: string;
+    static?: { feasible_in_replay: boolean; execution_feasibility: string | null; rejections: string[];
+      folds: { entry_fills: number; shared_margin_rejections: number; peak_gross: string; overlap_quotes: number }[] };
+    routing_diagnostic?: { rejections: string[] };
+  };
+}
+
+export function listRegisteredStrategies(): Promise<RegisteredStrategy[]> {
+  return request("/governance/strategies");
+}
+
+export function governanceEdit(action: "register" | "transition", body: object): Promise<RegisteredStrategy> {
+  return request(`/governance/${action}`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function evaluateGovernance(body: object): Promise<GovernanceResult> {
+  return request("/governance/evaluate", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function listGovernanceEvaluations(): Promise<string[]> {
+  return request("/governance/evaluations");
+}
+
+export function getGovernanceEvaluation(id: string): Promise<GovernanceResult> {
+  return request(`/governance/evaluations/${encodeURIComponent(id)}`);
 }
