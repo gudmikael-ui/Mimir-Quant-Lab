@@ -28,7 +28,7 @@ Strategy version `mimir-strategy/1`. Use the private `GET /research/presets` end
 | `name` | Short ASCII identifier containing letters, digits, underscores or hyphens. |
 | `decision_timeframe` | One of `1m`, `5m`, `15m`, `30m`, `1H`, `4H`, `1D`. Indicators independently choose a timeframe from the same list. |
 | `side` | `buy` for long or `sell` for short. One direction and one position at a time per run. Defaults to `buy`. |
-| `session` | Entry filter at the observed decision quote. `all` (default), `london` (08:00–16:00), `london_after_open` (08:30–16:00), or `new_york` (09:30–16:00). Named sessions use weekday local wall time and bundled IANA DST rules. There is no exchange holiday calendar or automatic session flattening. |
+| `session` | Entry filter at the observed decision quote. `all` (default), `london` (08:00–16:00), `london_after_open` (08:30–16:00), `new_york` (09:30–16:00), or `overlap` (intersection of London and New York). Named sessions use weekday local wall time and bundled IANA DST rules. There is no exchange holiday calendar or automatic session flattening. |
 | `indicators` | Up to 20 definitions, each with an `id`, `kind` and `timeframe`. Parameters and warm-up are below. |
 | `entry`, `exit` | Each holds up to 12 conditions combined with logical AND. Entry must have a condition. An empty exit uses only protection, risk exits or liquidation. |
 | `risk` | Required sizing, protection, UTC daily loss and opening exposure settings. |

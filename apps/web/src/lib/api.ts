@@ -477,3 +477,56 @@ export function listResearchPresets(): Promise<{
 export function runCanonicalResearch(input: object): Promise<ResearchResult> {
   return request("/research/run", { method: "POST", body: JSON.stringify(input) });
 }
+
+export interface OptimizationState {
+  experiment_id: string;
+  status: "running" | "paused" | "complete";
+  completed_jobs: number;
+  selection_jobs: number;
+  result_sha256?: string;
+  manifest: {
+    data: { synthetic: boolean; venue: string };
+    budget: { max_evaluations: number; max_quote_visits: number };
+    spec: { dimensions: { path: string }[]; research: { strategy: { name: string }; snapshot_sha256: string } };
+    candidates: { key?: string; coordinates: number[]; parameters: Record<string, string>; rejected?: string }[];
+    holdout: [number, number];
+  };
+  result?: {
+    attempted_configurations: number;
+    selection_bias: string;
+    selection: {
+      finalist: string | null;
+      isolated_optimum: boolean | null;
+      comparison: {
+        key: string; parameters: Record<string, string>; score: string; stability: string; eligible: boolean;
+      }[];
+    };
+    out_of_sample: {
+      finalist_last_test_passed: boolean | null;
+      rejections: string[];
+      pass_fraction: string;
+      folds: { fold: number; train_expectancy: string | null; validation_expectancy: string | null;
+        test_expectancy: string | null; rejections: string[] }[];
+    };
+    history: { task: { fold: number; phase: string }; result: { error?: string;
+      metrics?: { expectancy: string | null; closed_trades: number; max_drawdown_fraction: string };
+      regimes?: Record<string, { closed_trades: number; net_booked_pnl: string }> } }[];
+  };
+  holdout?: { rejections: string[]; result: { error?: string; metrics?: Record<string, string | number | null> } };
+}
+
+export function startOptimization(plan: object): Promise<OptimizationState> {
+  return request("/optimization/start", { method: "POST", body: JSON.stringify(plan) });
+}
+
+export function optimizationAction(action: "step" | "pause" | "holdout", id: string): Promise<OptimizationState> {
+  return request(`/optimization/${action}`, { method: "POST", body: JSON.stringify({ experiment_id: id }) });
+}
+
+export function getOptimization(id: string): Promise<OptimizationState> {
+  return request(`/optimization/${encodeURIComponent(id)}`);
+}
+
+export function listOptimizations(): Promise<Pick<OptimizationState, "experiment_id" | "status">[]> {
+  return request("/optimization/history");
+}

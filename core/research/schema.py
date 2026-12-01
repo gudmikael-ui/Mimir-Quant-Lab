@@ -79,7 +79,7 @@ class Strategy(StrictModel):
     version: Literal["mimir-strategy/1"] = SCHEMA_VERSION
     name: Identifier
     decision_timeframe: Frame
-    session: Literal["all", "london", "new_york", "london_after_open"] = "all"
+    session: Literal["all", "london", "new_york", "london_after_open", "overlap"] = "all"
     side: Literal["buy", "sell"] = "buy"
     indicators: Annotated[list[Indicator], Field(max_length=20)]
     entry: Annotated[list[Condition], Field(min_length=1, max_length=12)]

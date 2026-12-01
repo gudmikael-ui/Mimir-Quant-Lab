@@ -93,6 +93,8 @@ jobs:
             cd ../..
             .venv/bin/python -m vibe_trade market-data import tests/fixtures/xauusd_synthetic.csv \
               --source Fixture --venue "Synthetic lab" --source-ref offline-ci --precision 3 --synthetic
+            .venv/bin/python -m vibe_trade market-data import tests/fixtures/optimization_staging_synthetic.csv \
+              --source Fixture --venue "Synthetic optimization" --source-ref offline-ci --precision 3 --synthetic
           )
           openssl req -quiet -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
             -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \

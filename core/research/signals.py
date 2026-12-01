@@ -11,6 +11,8 @@ from core.research.schema import Condition, FRAMES, Reference, Strategy
 def session_open(session: str, ts: int) -> bool:
     if session == "all":
         return True
+    if session == "overlap":
+        return session_open("london", ts) and session_open("new_york", ts)
     zone = NEW_YORK if session == "new_york" else LONDON
     stamp = local_time(ts, zone)
     opens = time(9, 30) if session == "new_york" else time(8, 30) if session == "london_after_open" else time(8)

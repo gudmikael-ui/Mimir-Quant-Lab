@@ -64,6 +64,34 @@ test("private mobile staging keeps key controls visible and the token in memory"
         const exported = page.waitForEvent("download");
         await research.getByRole("button", { name: "Export ledger and equity JSON" }).tap();
         assert.match((await exported).suggestedFilename(), /^mimir-research-[0-9a-f]{64}\.json$/);
+        await research.getByRole("button", { name: "Walk-forward optimization" }).tap();
+        await research.getByLabel("XAUUSD snapshot").selectOption({ label: "Fixture / Synthetic optimization · Synthetic" });
+        await research.getByLabel("Strategy hypothesis").selectOption("flat-benchmark");
+        await research.getByLabel("Optimization plan (JSON)").fill(JSON.stringify({
+          windows: { mode: "rolling", train_minutes: 8, validation_minutes: 6, test_minutes: 6,
+            holdout_minutes: 8, warmup_minutes: 3, folds: 2 },
+          dimensions: [{ path: "risk.stop_distance", start: "1", stop: "2", step: "1" }],
+        }));
+        const created = page.waitForResponse((response) => response.url().endsWith("/optimization/start"));
+        await research.getByRole("button", { name: "Create optimization experiment" }).tap();
+        const started = await created;
+        assert.equal(started.status(), 200, await started.text());
+        assert.equal((await started.json()).status, "running");
+        await research.getByText(/0 jobs checkpointed/).waitFor();
+        let releaseStep;
+        const gate = new Promise((resolve) => { releaseStep = resolve; });
+        await page.route("**/optimization/step", async (route) => { await gate; await route.continue(); }, { times: 1 });
+        await research.getByRole("button", { name: "Run or resume experiment" }).tap();
+        await research.getByRole("button", { name: "Cancel after current batch" }).tap();
+        releaseStep();
+        await research.getByText(/jobs checkpointed · paused/).waitFor();
+        await research.getByRole("button", { name: "Run or resume experiment" }).tap();
+        await research.getByText("No development finalist").waitFor();
+        await research.getByText("Synthetic data · research diagnostics only", { exact: false }).waitFor();
+        await research.getByRole("region", { name: "Parameter sensitivity" }).waitFor();
+        const optimizationExport = page.waitForEvent("download");
+        await research.getByRole("button", { name: "Export experiment JSON" }).tap();
+        assert.match((await optimizationExport).suggestedFilename(), /^mimir-optimization-[0-9a-f]{64}\.json$/);
         await research.getByRole("button", { name: "Close research" }).tap();
         await page.getByTitle("Show sidebar").last().tap();
         await page.getByTitle("Add", { exact: true }).tap();

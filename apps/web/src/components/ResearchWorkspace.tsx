@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { hasPrivateApiAccess, listQuoteFeeds, listResearchPresets, runCanonicalResearch,
-  type ResearchResult } from "@/lib/api";
+  startOptimization, type ResearchResult, type OptimizationState } from "@/lib/api";
+import { OptimizationPanel, defaultOptimizationPlan } from "@/components/OptimizationPanel";
 import { seriesPoints } from "@/lib/researchChart";
 import type { QuoteFeed } from "@/types";
 
@@ -108,6 +109,9 @@ export function ResearchWorkspace({ close }: { close: () => void }) {
   const [end, setEnd] = useState("");
   const [preset, setPreset] = useState("");
   const [config, setConfig] = useState("");
+  const [mode, setMode] = useState<"backtest" | "optimization">("backtest");
+  const [plan, setPlan] = useState(defaultOptimizationPlan);
+  const [experiment, setExperiment] = useState<OptimizationState>();
   const [result, setResult] = useState<ResearchResult>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,10 +137,12 @@ export function ResearchWorkspace({ close }: { close: () => void }) {
     setError("");
     setResult(undefined);
     try {
-      setResult(await runCanonicalResearch({
+      const research = {
         dataset_id: feed.id, snapshot_sha256: feed.dataset_sha256, start, end,
         initial_balance: fields.get("balance"), profile: fields.get("profile"), strategy: JSON.parse(config),
-      }));
+      };
+      if (mode === "optimization") setExperiment(await startOptimization({ ...JSON.parse(plan), research }));
+      else setResult(await runCanonicalResearch(research));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not run research.");
     } finally {
@@ -152,6 +158,10 @@ export function ResearchWorkspace({ close }: { close: () => void }) {
         <button type="button" className={button} onClick={() => dialog.current?.close()}>Close research</button>
       </div>
       <p className="mt-2 text-sm text-[var(--text-secondary)]">Test strategy hypotheses on pinned XAUUSD quotes. This workspace uses the canonical engine. Playground and chart backtests use their existing legacy engines.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className={button} aria-pressed={mode === "backtest"} onClick={() => setMode("backtest")}>Single backtest</button>
+        <button type="button" className={button} aria-pressed={mode === "optimization"} onClick={() => setMode("optimization")}>Walk-forward optimization</button>
+      </div>
       {!hasPrivateApiAccess() && <p className="mt-4">Close this workspace and unlock the private API to run research.</p>}
       {hasPrivateApiAccess() && (
         <form className="my-4 space-y-3" onSubmit={run}>
@@ -188,13 +198,22 @@ export function ResearchWorkspace({ close }: { close: () => void }) {
           <label className="block text-sm">Strategy configuration (JSON)
             <textarea required className={`${field} font-mono`} rows={8} spellCheck={false} value={config} onChange={(event) => setConfig(event.target.value)} />
           </label>
+          {mode === "optimization" && (
+            <label className="block text-sm">Optimization plan (JSON)
+              <textarea required className={`${field} font-mono`} rows={10} spellCheck={false}
+                value={plan} onChange={(event) => setPlan(event.target.value)} />
+            </label>
+          )}
           <button className={`${button} bg-[var(--surface)] font-semibold`} disabled={busy || !feed || !profiles.length}>
-            {busy ? "Running backtest…" : "Run canonical backtest"}
+            {mode === "optimization" ? (busy ? "Creating experiment…" : "Create optimization experiment")
+              : (busy ? "Running backtest…" : "Run canonical backtest")}
           </button>
         </form>
       )}
       {error && <p role="alert" className="my-3 max-h-36 overflow-y-auto break-words text-sm text-red-400">{error}</p>}
-      {result && <ResearchSummary key={result.result_sha256} result={result} />}
+      {mode === "backtest" && result && <ResearchSummary key={result.result_sha256} result={result} />}
+      {mode === "optimization" && hasPrivateApiAccess() &&
+        <OptimizationPanel key={experiment?.experiment_id ?? "history"} initial={experiment} />}
     </dialog>
   );
 }

@@ -33,7 +33,7 @@ def digest(value) -> str:
 
 
 class ResearchRun:
-    def __init__(self, request, ledger):
+    def __init__(self, request, ledger, delay=0):
         self.spec = request.strategy
         self.ledger = ledger
         self.profile = ledger.profile
@@ -48,12 +48,23 @@ class ResearchRun:
         self.sequence = 0
         self.elapsed = 0
         self.risk_by_position = {}
+        self.delay = delay
+        self.event = 0
+        self.delayed = []
 
     def emit(self, action, quote, candle_end=None):
         if len(self.actions) >= MAX_ACTIONS:
             raise ExecutionError("Research exceeded 200 actions. Shorten the window or lower signal frequency.")
         self.actions.append({**action.model_dump(), "completed_candle_end_us": candle_end})
-        self.ledger.observe(action, quote)
+        if self.delay:
+            self.delayed.append((self.event + self.delay, action))
+        else:
+            self.ledger.observe(action, quote)
+
+    def deliver(self, quote):
+        while self.delayed and self.delayed[0][0] == self.event:
+            _, action = self.delayed.pop(0)
+            self.ledger.observe(action, quote)
 
     def cancel(self, quote, order_id):
         if order_id not in self.ledger.cancellations:
@@ -140,9 +151,12 @@ class ResearchRun:
         if self.ledger.liquidated:
             return
         if self.halted:
-            self.close(quote)
+            self.delayed = [(event, action) for event, action in self.delayed
+                            if not isinstance(action, Submission) or action.reduce_position]
+            if not self.delayed:
+                self.close(quote)
             return
-        if result is None:
+        if result is None or self.delayed:
             return
         candle_end, values, before = result
         if self.ledger.positions:
@@ -167,23 +181,9 @@ def run_research(store: QuoteStore, request: ResearchRequest):
 def _run(store, request):
     profile = PROFILES[request.profile] if isinstance(request.profile, str) else request.profile
     data, tape = load_tape(store, request, profile)
-    ledger = ExecutionLedger(profile, request.initial_balance, exposure_limit=request.strategy.risk.max_exposure_fraction)
-    research = ResearchRun(request, ledger)
-    marks = []
-    previous = None
-    prior_equity = request.initial_balance
-    for index, quote in enumerate(tape):
-        if index % 128 == 0:
-            check_budget()
-        had_position = bool(ledger.positions)
-        ledger.process(quote, previous)
-        account = ledger.account(quote)
-        research.observe(quote, previous, prior_equity, account, had_position)
-        gross = ledger.value(sum((position.lots for position in ledger.positions.values()), ZERO), quote.ask)
-        marks.append({"ts_us": quote.ts, "sequence": quote.seq, "equity": account["equity"],
-                      "balance": account["balance"], "gross_exposure": gross})
-        previous, prior_equity = quote, account["equity"]
+    ledger, research, marks = evaluate_tape(request, profile, tape)
     strategy = request.strategy.model_dump()
+
     manifest = wire({**request.model_dump(), "profile": profile.model_dump(),
                      "start": iso_utc(tape[0].ts), "end": iso_utc(tape[-1].ts)})
     metrics, trades, daily = summarize(ledger, marks, research.risk_by_position, request.initial_balance)
@@ -208,3 +208,30 @@ def _run(store, request):
                   "liquidated": ledger.liquidated},
     })
     return {**output, "result_sha256": digest(output)}
+
+
+def evaluate_tape(request, profile, tape, *, warmup=(), delay=0):
+    """Independent flat-account evaluation, optionally seeded by earlier quote observations."""
+    ledger = ExecutionLedger(profile, request.initial_balance, exposure_limit=request.strategy.risk.max_exposure_fraction)
+    research = ResearchRun(request, ledger, delay)
+    for index, quote in enumerate(warmup):
+        if index % 128 == 0:
+            check_budget()
+        research.signals.push(quote, 0)
+    marks = []
+    previous = None
+    prior_equity = request.initial_balance
+    for index, quote in enumerate(tape):
+        if index % 128 == 0:
+            check_budget()
+        had_position = bool(ledger.positions)
+        ledger.process(quote, previous)
+        account = ledger.account(quote)
+        research.event = index
+        research.observe(quote, previous, prior_equity, account, had_position)
+        research.deliver(quote)
+        gross = ledger.value(sum((position.lots for position in ledger.positions.values()), ZERO), quote.ask)
+        marks.append({"ts_us": quote.ts, "sequence": quote.seq, "equity": account["equity"],
+                      "balance": account["balance"], "gross_exposure": gross})
+        previous, prior_equity = quote, account["equity"]
+    return ledger, research, marks

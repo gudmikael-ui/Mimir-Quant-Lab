@@ -19,6 +19,7 @@ PUBLIC_GET = frozenset({"/", "/health", "/api/status", "/favicon.ico", "/file.sv
 LARGE_UPLOADS = frozenset({"/sync-dataset", "/upload"})
 RESEARCH_ROUTES = frozenset({"/debate", "/chat", "/plan", "/interview", "/generate-pattern",
                              "/generate-strategy", "/fix-script", "/fetch-data", "/execution/run", "/research/run"})
+OPTIMIZATION_ROUTES = frozenset({"/optimization/start", "/optimization/step", "/optimization/holdout"})
 MAX_BODY = 512 * 1024
 MAX_UPLOAD = 8 * 1024 * 1024
 MAX_IN_FLIGHT = 4
@@ -63,6 +64,7 @@ class ApiPerimeter:
         self.invalid_auth = WindowLimit(20)
         self.api_rate = WindowLimit(120)
         self.research_rate = WindowLimit(12)
+        self.optimization_rate = WindowLimit(45)
         self.in_flight = 0
 
     async def __call__(self, scope, receive, send):
@@ -100,8 +102,11 @@ class ApiPerimeter:
             return
 
         now = monotonic()
-        heavy = path in RESEARCH_ROUTES
-        if (not self.api_rate.admit(now) or (heavy and not self.research_rate.admit(now))
+        optimization = path in OPTIMIZATION_ROUTES
+        heavy = path in RESEARCH_ROUTES or optimization
+        if (not self.api_rate.admit(now)
+                or (path in RESEARCH_ROUTES and not self.research_rate.admit(now))
+                or (optimization and not self.optimization_rate.admit(now))
                 or self.in_flight >= MAX_IN_FLIGHT):
             await reject(429, "API budget exceeded. Wait before retrying.", {"Retry-After": "60"})
             return

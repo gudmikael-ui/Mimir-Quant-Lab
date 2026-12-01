@@ -1,0 +1,6 @@
+{
+  "description": "Synthetic 8-minute cycles. The completed cross above 100 triggers at minute 3. A long fills at 101 at minute 4, then closes at target 102 or stop 100 at minute 5. A 32-minute block with three wins and one loss returns net 2, expectancy 0.5, profit factor 3, drawdown 1. There are no modeled costs in the baseline.",
+  "wins": [99, 99, 101, 101, 101, 102, 99, 99],
+  "losses": [99, 99, 101, 101, 101, 100, 99, 99],
+  "metrics": {"closed_trades": 4, "net_pnl": "2", "expectancy": "0.5", "profit_factor": "3", "max_drawdown": "1"}
+}

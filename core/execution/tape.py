@@ -39,7 +39,7 @@ def check_budget() -> None:
         raise ExecutionError("Execution budget exceeded. Choose a smaller tape.")
 
 
-def load_tape(store: QuoteStore, request: ExecutionRequest, profile: BrokerProfile):
+def load_tape(store: QuoteStore, request: ExecutionRequest, profile: BrokerProfile, *, check_gaps=True):
     data = store.get_dataset(request.dataset_id, request.snapshot_sha256)
     if data["instrument"] != "XAUUSD" or data["quote_count"] > MAX_SNAPSHOT_QUOTES:
         raise ExecutionError("Use an XAUUSD quote snapshot of at most 2,000,000 records.")
@@ -74,7 +74,7 @@ def load_tape(store: QuoteStore, request: ExecutionRequest, profile: BrokerProfi
                 if start <= ts <= end:
                     if len(tape) >= MAX_QUOTES:
                         raise ExecutionError("Execution window exceeds 50,000 quotes.")
-                    if tape and ts - tape[-1].ts > profile.max_quote_gap_seconds * 1_000_000:
+                    if check_gaps and tape and ts - tape[-1].ts > profile.max_quote_gap_seconds * 1_000_000:
                         raise ExecutionError("Execution window exceeds the profile's maximum quote gap.")
                     tape.append(Quote(ts, seq, bid * scale, ask * scale))
     if digest.hexdigest() != request.snapshot_sha256 or count != data["quote_count"]:
