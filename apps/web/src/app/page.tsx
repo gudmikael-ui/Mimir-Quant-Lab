@@ -16,17 +16,10 @@ import { usePlaygroundReplay } from "@/hooks/usePlaygroundReplay";
 
 export default function Home() {
   const appMode = useStore((s) => s.appMode);
-  const loadSkills = useStore((s) => s.loadSkills);
   const hydrateConversations = useStore((s) => s.hydrateConversations);
 
   // Drive the replay loop
   usePlaygroundReplay();
-
-  // Load the skill registry from the backend on mount. Drives the skill
-  // chip row in ChatInputBar and the bottom-panel tabs in BottomPanel.
-  useEffect(() => {
-    loadSkills();
-  }, [loadSkills]);
 
   // Hydrate conversations from localStorage on mount (creates a fresh one
   // on first visit). This restores chat history + per-conversation state
@@ -45,18 +38,18 @@ export default function Home() {
   const sidebarDrag = useRef({ active: false, startX: 0, startW: 0 });
   const leftSidebarDrag = useRef({ active: false, startX: 0, startW: 0 });
 
-  // Track viewport width — auto-collapse sidebar on narrow screens
   useEffect(() => {
+    const query = window.matchMedia("(max-width: 899px)");
     const checkWidth = () => {
-      const w = window.innerWidth;
-      const narrow = w < 900;
-      setIsNarrow(narrow);
-      if (narrow && !sidebarCollapsed) setSidebarCollapsed(true);
+      setIsNarrow(query.matches);
+      if (query.matches) {
+        setSidebarCollapsed(true);
+        setLeftSidebarCollapsed(true);
+      }
     };
     checkWidth();
-    window.addEventListener("resize", checkWidth);
-    return () => window.removeEventListener("resize", checkWidth);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    query.addEventListener("change", checkWidth);
+    return () => query.removeEventListener("change", checkWidth);
   }, []);
 
   const onSidebarResizeStart = useCallback((e: React.MouseEvent) => {
@@ -118,28 +111,41 @@ export default function Home() {
   const effectiveSidebarWidth = sidebarCollapsed ? 0 : sidebarWidth;
 
   return (
-    <div ref={rootRef} className="flex h-screen overflow-hidden relative" style={{ background: "var(--bg)" }}>
-      {/* Left Sidebar — chat history + mode toggle */}
-      <div
-        className="flex shrink-0 transition-[width] duration-200 ease-out"
-        style={{ width: leftSidebarCollapsed ? 44 : leftSidebarWidth, borderRight: leftSidebarCollapsed ? "1px solid var(--border)" : "none" }}
-      >
-        <div className="flex-1 min-w-0 overflow-hidden">
-          <LeftSidebar collapsed={leftSidebarCollapsed} onToggle={() => setLeftSidebarCollapsed(!leftSidebarCollapsed)} />
+    <div ref={rootRef} className="flex h-screen overflow-hidden relative" style={{ background: "var(--bg)", height: "100dvh" }}>
+      {/* Left sidebar becomes a drawer on narrow screens. */}
+      {isNarrow && !leftSidebarCollapsed && (
+        <div className="absolute inset-0 z-30 bg-black/50" onClick={() => setLeftSidebarCollapsed(true)} />
+      )}
+      <div className="shrink-0" style={{ width: isNarrow ? 44 : leftSidebarCollapsed ? 44 : leftSidebarWidth }}>
+        <div
+          className={`flex h-full transition-[width] duration-200 ease-out ${
+            isNarrow && !leftSidebarCollapsed ? "absolute left-0 top-0 z-40 shadow-2xl" : ""
+          }`}
+          style={{ width: leftSidebarCollapsed ? 44 : `min(${leftSidebarWidth}px, 100vw)` }}
+        >
+          <div className="flex-1 min-w-0 overflow-hidden">
+            <LeftSidebar collapsed={leftSidebarCollapsed} onToggle={() => {
+              if (isNarrow) setSidebarCollapsed(true);
+              setLeftSidebarCollapsed(!leftSidebarCollapsed);
+            }} />
+          </div>
+          {!leftSidebarCollapsed && !isNarrow && (
+            <div
+              onMouseDown={onLeftSidebarResizeStart}
+              className="w-1 cursor-ew-resize hover:bg-[var(--accent)] transition-colors shrink-0"
+              style={{ borderRight: "1px solid var(--border)" }}
+            />
+          )}
         </div>
-        {!leftSidebarCollapsed && (
-          <div
-            onMouseDown={onLeftSidebarResizeStart}
-            className="w-1 cursor-ew-resize hover:bg-[var(--accent)] transition-colors shrink-0"
-            style={{ borderRight: "1px solid var(--border)" }}
-          />
-        )}
       </div>
 
       {/* Center Content */}
       <div className="flex flex-1 flex-col min-w-0">
         {/* Top Bar */}
-        <TopBar onToggleSidebar={toggleSidebar} sidebarCollapsed={sidebarCollapsed} />
+        <TopBar onToggleSidebar={() => {
+          if (isNarrow) setLeftSidebarCollapsed(true);
+          toggleSidebar();
+        }} sidebarCollapsed={sidebarCollapsed} />
 
         {/* Timeframe selector */}
         <TimeframeSelector />
@@ -179,7 +185,7 @@ export default function Home() {
           isNarrow ? "absolute right-0 top-0 h-full z-40 shadow-2xl" : ""
         }`}
         style={{
-          width: effectiveSidebarWidth,
+          width: `min(${effectiveSidebarWidth}px, 100vw)`,
           background: "var(--surface)",
         }}
       >
@@ -190,8 +196,19 @@ export default function Home() {
           />
         )}
         {!sidebarCollapsed && (
-          <div className="flex-1 min-w-0 overflow-hidden">
-            <RightSidebar />
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            {isNarrow && (
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                className="shrink-0 self-end px-3 py-2 text-xs text-[var(--text-secondary)]"
+              >
+                Close sidebar
+              </button>
+            )}
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <RightSidebar />
+            </div>
           </div>
         )}
       </div>

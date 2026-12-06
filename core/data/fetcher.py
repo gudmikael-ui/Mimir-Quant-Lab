@@ -1,9 +1,10 @@
 """
 Unified market data fetcher.
 
-Two providers, both free and key-less for public data:
+Local and public data paths:
   - yfinance  → US/HK equities, ETFs, indices, forex, some crypto
   - ccxt      → 100+ crypto exchanges (default: binance) for crypto pairs
+  - offline   → operator-imported XAUUSD bid/ask quotes
 
 The `fetch()` entry point auto-detects which provider to use based on the
 symbol shape:
@@ -42,6 +43,8 @@ import json
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
+from core.data.instruments import GOLD_FUTURES, XAUUSD, gold_in_message, gold_symbol
 
 
 # ─── Interval normalization ─────────────────────────────────────────────────
@@ -82,7 +85,9 @@ _CRYPTO_QUOTES = {"USDT", "USDC", "BUSD", "USD", "BTC", "ETH", "DAI", "TUSD", "U
 
 def detect_provider(symbol: str) -> str:
     """Return 'ccxt' or 'yfinance' based on the symbol shape."""
-    s = symbol.strip().upper()
+    s = resolve_symbol(symbol)
+    if s == XAUUSD:
+        return "offline"
     # yfinance-specific suffixes — commodities futures (=F), forex (=X), indices (^)
     if s.endswith("=F") or s.endswith("=X") or s.startswith("^"):
         return "yfinance"
@@ -140,6 +145,12 @@ def fetch(
     Returns the normalized dict shape (see module docstring).
     Raises ValueError if the symbol can't be fetched.
     """
+    symbol = resolve_symbol(symbol)
+    if symbol == XAUUSD:
+        from core.data.quote_query import offline_xauusd
+        return offline_xauusd(interval, limit, source)
+    if symbol == GOLD_FUTURES and source not in {"auto", "yfinance"}:
+        raise ValueError("GC=F is a futures symbol supported by yfinance.")
     if source == "auto":
         source = detect_provider(symbol)
 
@@ -172,7 +183,7 @@ def _fetch_yfinance(symbol: str, interval: str, limit: int) -> Dict[str, Any]:
         period = "max"
 
     ticker = yf.Ticker(symbol)
-    df = ticker.history(period=period, interval=yf_interval, auto_adjust=False)
+    df = ticker.history(period=period, interval=yf_interval, auto_adjust=False, timeout=10)
 
     if df.empty:
         raise ValueError(f"yfinance returned no bars for {symbol} ({yf_interval})")
@@ -221,10 +232,10 @@ def _fetch_ccxt(symbol: str, interval: str, limit: int, exchange: str) -> Dict[s
     ccxt_interval = _normalize_ccxt_interval(interval)
     ccxt_symbol = _normalize_ccxt_symbol(symbol)
 
-    if not hasattr(ccxt, exchange):
+    if exchange not in ccxt.exchanges:
         raise ValueError(f"Unknown ccxt exchange: {exchange}")
     ex_class = getattr(ccxt, exchange)
-    ex = ex_class({"enableRateLimit": True})
+    ex = ex_class({"enableRateLimit": True, "timeout": 10_000})
 
     # Most ccxt exchanges cap a single fetch_ohlcv at 1000 (some at 500). For
     # requests larger than that, paginate FORWARD from a computed `since`
@@ -243,7 +254,11 @@ def _fetch_ccxt(symbol: str, interval: str, limit: int, exchange: str) -> Dict[s
         max_batches = (limit // batch_limit) + 5  # safety cap to prevent infinite loops
         batches_done = 0
 
+        from core.agents.request_budget import request_budget
+        budget = request_budget.get()
         while len(all_bars) < limit and batches_done < max_batches:
+            if budget and budget.remaining() <= 0:
+                raise TimeoutError("Market data request budget exceeded.")
             batch = ex.fetch_ohlcv(ccxt_symbol, timeframe=ccxt_interval, since=since, limit=batch_limit)
             batches_done += 1
             if not batch:
@@ -371,15 +386,8 @@ _KNOWN_STOCK_TICKERS = {
 }
 _KNOWN_SYMBOLS_LOWER = _KNOWN_CRYPTO_BASES | _KNOWN_STOCK_TICKERS
 
-# Plain-English / forex aliases → yfinance tickers. When the user types
-# "gold" or "xauusd" instead of the yfinance symbol, we rewrite to the
-# correct futures contract. These go through yfinance (not ccxt) since
-# they're commodities/forex, not crypto pairs.
+# Non-gold aliases → yfinance tickers. Gold has its own explicit identity.
 _NAME_ALIASES: Dict[str, str] = {
-    # Metals — COMEX futures
-    "gold": "GC=F",
-    "xau": "GC=F",
-    "xauusd": "GC=F",
     "silver": "SI=F",
     "xag": "SI=F",
     "xagusd": "SI=F",
@@ -413,6 +421,11 @@ _NAME_ALIASES: Dict[str, str] = {
 }
 
 
+def resolve_symbol(symbol: str) -> str:
+    value = symbol.strip()
+    return gold_symbol(value) or _NAME_ALIASES.get(value.lower(), value.upper())
+
+
 def _period_to_bars(interval: str, period_seconds: int) -> int:
     """Convert a duration (in seconds) to the matching bar count for an interval."""
     bar_sec = _INTERVAL_SECONDS.get(interval, 86400)
@@ -426,9 +439,10 @@ natural-language request to load chart data, extract:
 - `symbol`: the ticker or pair in the format the data provider needs.
   - Stocks/ETFs/indices: yfinance format (e.g. "AAPL", "SPY", "^GSPC", "^IXIC")
   - Commodities/futures: yfinance =F notation
-      gold → "GC=F", silver → "SI=F", oil/crude/WTI → "CL=F", brent → "BZ=F",
+      explicit gold futures → "GC=F", silver → "SI=F", oil/crude/WTI → "CL=F", brent → "BZ=F",
       natural gas → "NG=F", copper → "HG=F", platinum → "PL=F", palladium → "PA=F",
       corn → "ZC=F", wheat → "ZW=F", soybeans → "ZS=F", coffee → "KC=F"
+  - XAUUSD, XAU/USD and gold spot → "XAUUSD" (offline). Never use a futures proxy.
   - Forex: yfinance =X notation (e.g. "EURUSD=X", "GBPUSD=X", "USDJPY=X")
   - Crypto: ccxt pair notation with slash (e.g. "BTC/USDT", "ETH/USDT", "SOL/USDC").
     Unknown/new coins → default to /USDT quote.
@@ -450,7 +464,7 @@ natural-language request to load chart data, extract:
 ## Examples
 
 Input: "fetch gold 1m last week"
-Output: {"symbol": "GC=F", "interval": "1m", "limit": 10080}
+Output: {"symbol": "XAUUSD", "interval": "1m", "limit": 10080}
 
 Input: "get BTC/USDT 4h last 500 bars"
 Output: {"symbol": "BTC/USDT", "interval": "4h", "limit": 500}
@@ -462,7 +476,7 @@ Input: "fetch dogecoin 5m past 30 days"
 Output: {"symbol": "DOGE/USDT", "interval": "5m", "limit": 8640}
 
 Input: "load XAU/USD 1h"
-Output: {"symbol": "GC=F", "interval": "1h", "limit": 1000}
+Output: {"symbol": "XAUUSD", "interval": "1h", "limit": 1000}
 
 Input: "get the nasdaq weekly for the last 3 years"
 Output: {"symbol": "^IXIC", "interval": "1w", "limit": 156}
@@ -580,10 +594,13 @@ def parse_query(message: str) -> Dict[str, Any]:
     Returns: {symbol, interval, limit, source}. `symbol` may be None if
     neither path can identify a ticker.
     """
-    # Try LLM first
+    if gold_in_message(message):
+        return _parse_query_regex(message)
     llm_result = _parse_query_llm(message)
     if llm_result and llm_result.get("symbol"):
-        return llm_result
+        symbol = resolve_symbol(llm_result["symbol"])
+        if symbol not in {GOLD_FUTURES, XAUUSD}:
+            return {**llm_result, "symbol": symbol}
 
     # Fallback — regex + hardcoded alias map
     return _parse_query_regex(message)
@@ -596,24 +613,25 @@ def _parse_query_regex(message: str) -> Dict[str, Any]:
     when no LLM is available.
     """
     out: Dict[str, Any] = {
-        "symbol": None,
+        "symbol": gold_in_message(message),
         "interval": "1d",
         "limit": 1000,
         "source": "auto",
     }
 
     # Symbol detection — three-layer fallback:
-    #   1. Plain-English / forex aliases ("gold" → "GC=F", "xauusd" → "GC=F")
+    #   1. Gold identity followed by other plain-English / forex aliases
     #   2. Strict uppercase regex (catches BTC, AAPL, BTC/USDT, ^GSPC, EURUSD=X)
     #   3. Lowercase token match against _KNOWN_SYMBOLS_LOWER ("btc" → "BTC")
 
     # Layer 1 — word-boundary scan for plain-English aliases. We sort by
     # length descending so "naturalgas" is matched before "gas".
     lower_msg = message.lower()
-    for alias in sorted(_NAME_ALIASES.keys(), key=len, reverse=True):
-        if re.search(rf"\b{re.escape(alias)}\b", lower_msg):
-            out["symbol"] = _NAME_ALIASES[alias]
-            break
+    if out["symbol"] is None:
+        for alias in sorted(_NAME_ALIASES.keys(), key=len, reverse=True):
+            if re.search(rf"\b{re.escape(alias)}\b", lower_msg):
+                out["symbol"] = _NAME_ALIASES[alias]
+                break
 
     if out["symbol"] is None:
         # Layer 2 — strict uppercase ticker match

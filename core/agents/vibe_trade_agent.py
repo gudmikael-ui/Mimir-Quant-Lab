@@ -29,6 +29,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from core.agents.processors import get_processor
+from core.agents.request_budget import run_blocking
 from core.skill_registry import skill_registry
 from core.skill_types import Skill, SkillResponse, ToolContext
 
@@ -138,7 +139,7 @@ class VibeTrade:
         # Lazy import to keep the module load graph clean
         from core.agents.planner import plan as build_plan
 
-        steps = build_plan(message)
+        steps = await run_blocking(build_plan, message)
         if not steps:
             return None
 

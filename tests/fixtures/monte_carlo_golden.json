@@ -1,0 +1,10 @@
+{
+  "description": "Synthetic two-outcome model. Starting 100 and risking a fixed 10 opens exactly one lot. Profit/loss is +10/-10 before costs. With two IID draws, terminal equity 80, 100, 120 has probabilities 1/4, 1/2, 1/4. Target 120 occurs only after two wins. A fixed two-trade permutation always ends at 100. Drawdown is 10/100 on a loss first and 10/110 on a win first.",
+  "samples": [
+    {"segment":"fold-1","regime":"quiet","entry_usd":"100","gross_usd":"10","risk_usd":"10","adverse_usd":"0"},
+    {"segment":"fold-1","regime":"quiet","entry_usd":"100","gross_usd":"-10","risk_usd":"10","adverse_usd":"10"}
+  ],
+  "iid_terminal": [80, 100, 120],
+  "iid_target_probability": 0.25,
+  "permutation_drawdown_probability": 0.5
+}

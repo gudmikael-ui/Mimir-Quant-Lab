@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ResearchWorkspace } from "@/components/ResearchWorkspace";
+import { PrivateApiAccess } from "@/components/PrivateApiAccess";
 import { useStore } from "@/store/useStore";
 
 interface TopBarProps {
@@ -62,14 +64,15 @@ export function TopBar({ onToggleSidebar, sidebarCollapsed }: TopBarProps) {
   const conversations = useStore((s) => s.conversations);
   const activeConversation = conversations.find((c) => c.id === activeConversationId);
   const stars = useGitHubStars();
+  const [researchOpen, setResearchOpen] = useState(false);
 
   return (
     <div
-      className="flex items-center gap-3 border-b px-4 h-11 shrink-0"
+      className="flex items-center gap-1 border-b px-2 sm:gap-3 sm:px-4 h-11 shrink-0"
       style={{ borderColor: "var(--border)", background: "var(--surface)" }}
     >
       {/* Active conversation title — replaces the brand+modes that moved to LeftSidebar */}
-      <div className="flex items-center gap-2 shrink-0 min-w-0">
+      <div className="flex items-center gap-2 min-w-0">
         <span
           className="text-[11px] font-semibold truncate max-w-[260px]"
           style={{ color: "var(--text-secondary)" }}
@@ -83,12 +86,18 @@ export function TopBar({ onToggleSidebar, sidebarCollapsed }: TopBarProps) {
 
       {/* Right cluster */}
       <div className="flex items-center gap-1.5 shrink-0">
+        <button type="button" onClick={() => setResearchOpen(true)}
+          className="rounded border border-[var(--border)] px-2 py-1 text-[10px]">
+          Research
+        </button>
+        <PrivateApiAccess />
+        {researchOpen && <ResearchWorkspace close={() => setResearchOpen(false)} />}
         {/* GitHub star badge — opens the repo in a new tab */}
         <a
           href={GITHUB_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors hover:bg-[var(--surface-2)]"
+          className="hidden items-center gap-1.5 rounded-md px-2 py-1 sm:flex text-[10px] font-semibold transition-colors hover:bg-[var(--surface-2)]"
           style={{
             color: "var(--text-secondary)",
             border: "1px solid var(--border)",

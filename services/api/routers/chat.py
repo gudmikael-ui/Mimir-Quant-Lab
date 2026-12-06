@@ -10,6 +10,9 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from core.agents.request_budget import run_blocking
+from core.data.instruments import gold_fetch_intent
+from core.data.quote_import import QuoteDataError
 from core.agents.llm_client import chat_completion, is_available as llm_available
 from core.agents.backtest_agent import BacktestAgent
 from core.agents.vibe_trade_agent import vibe_trade
@@ -64,6 +67,8 @@ async def chat(req: ChatRequest) -> ChatResponse:
     context = req.context
 
     try:
+        if mode == "data_fetcher" or gold_fetch_intent(message):
+            return _skill_response_to_chat(await vibe_trade.dispatch("data_fetcher", message, context))
         if mode == "pattern":
             return await _handle_pattern(message, context)
         elif mode == "strategy":
@@ -71,7 +76,7 @@ async def chat(req: ChatRequest) -> ChatResponse:
         elif mode == "backtest":
             return await _handle_backtest(message, context)
         elif mode == "simulation":
-            return _handle_simulation(message)
+            return await run_blocking(_handle_simulation, message)
         # Any other mode: if it matches a registered skill, dispatch through
         # vibe_trade. This keeps the router from hard-coding every new skill.
         elif vibe_trade.get_skill(mode) is not None:
@@ -93,17 +98,7 @@ async def chat(req: ChatRequest) -> ChatResponse:
         # truly unexpected stuff goes through the error-handler agent.
         raise
     except Exception as exc:
-        # Route every other exception through the ApiErrorHandlerAgent.
-        # It categorizes the failure (encoding, LLM provider, timeout,
-        # missing data, internal bug) and returns a structured chat
-        # reply so the user sees a helpful explanation instead of a raw
-        # 500. Full traceback always goes to the server log.
-        handled = handle_api_error(
-            exc,
-            user_message=message,
-            skill_id=mode if mode and mode != "auto" else None,
-            extra_context={"context_keys": list(context.keys())},
-        )
+        handled = handle_api_error(exc)
         return ChatResponse(
             reply=handled.reply,
             data=handled.data,
@@ -155,7 +150,8 @@ async def _handle_pattern(message: str, context: dict) -> ChatResponse:
     if is_fingerprint:
         # First step: analyze the pattern, don't generate script yet
         if llm_available():
-            analysis = chat_completion(
+            analysis = await run_blocking(
+                chat_completion,
                 system_prompt=PATTERN_ANALYSIS_PROMPT,
                 user_message=message,
                 temperature=0.3,
@@ -216,7 +212,8 @@ async def _handle_script_edit(message: str, current_script: str) -> ChatResponse
     """Edit an existing script based on user instructions."""
     if llm_available():
         # Generate modified script
-        edited = chat_completion(
+        edited = await run_blocking(
+            chat_completion,
             system_prompt=SCRIPT_EDIT_PROMPT.format(
                 script=current_script,
                 request=message,
@@ -233,7 +230,8 @@ async def _handle_script_edit(message: str, current_script: str) -> ChatResponse
             edited = edited.strip()
 
         # Get explanation of changes
-        explanation = chat_completion(
+        explanation = await run_blocking(
+            chat_completion,
             system_prompt="You are a trading analyst. In 1-2 sentences, explain what changed in this script edit. Be concise.",
             user_message=f"User asked: {message}\n\nThe script was modified accordingly.",
             temperature=0.3,
@@ -296,7 +294,8 @@ async def _handle_strategy(message: str, context: dict) -> ChatResponse:
 async def _handle_backtest(message: str, context: dict) -> ChatResponse:
     """Handle backtest mode: configure and interpret backtests."""
     dataset_meta = context.get("dataset_meta", {"rows": 0})
-    result = _backtest_agent.configure(
+    result = await run_blocking(
+        _backtest_agent.configure,
         strategy_description=message,
         dataset_meta=dataset_meta,
     )
@@ -328,7 +327,8 @@ def _handle_simulation(message: str) -> ChatResponse:
 async def _handle_general(message: str) -> ChatResponse:
     """Handle general chat using OpenAI if available."""
     if llm_available():
-        reply = chat_completion(
+        reply = await run_blocking(
+            chat_completion,
             system_prompt=CHAT_SYSTEM_PROMPT,
             user_message=message,
         )
@@ -383,7 +383,7 @@ async def list_tools() -> list[dict]:
 class FetchDataRequest(BaseModel):
     """Request shape for /fetch-data."""
     symbol: str = Field(..., min_length=1, description="Ticker or pair, e.g. AAPL, BTC/USDT, ETH-USD")
-    source: str = Field(default="auto", description="'auto' | 'yfinance' | 'ccxt'")
+    source: str = Field(default="auto", description="'auto' | 'offline' | 'yfinance' | 'ccxt'")
     interval: str = Field(default="1d", description="1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w, 1mo")
     limit: int = Field(default=1000, ge=1, le=50000, description="Approximate number of bars (max 50k — e.g. 30 days of 1m crypto data = 43,200)")
     exchange: str = Field(default="binance", description="ccxt exchange name (binance, coinbase, kraken, okx, ...)")
@@ -423,7 +423,7 @@ async def make_plan(req: PlanRequest) -> dict:
 
     # Always plan — even single-skill requests get a plan so the trace UI
     # shows progress. The sub-planner gives real-time insight into every task.
-    steps = build_plan(req.message, available_skills=req.available_skills or None)
+    steps = await run_blocking(build_plan, req.message, available_skills=req.available_skills or None)
     return {"steps": steps, "is_multi_step": len(steps) > 0}
 
 
@@ -442,7 +442,8 @@ async def fetch_market_data(req: FetchDataRequest) -> dict:
     """
     from core.data.fetcher import fetch
     try:
-        result = fetch(
+        result = await run_blocking(
+            fetch,
             symbol=req.symbol,
             source=req.source,
             interval=req.interval,
@@ -450,8 +451,10 @@ async def fetch_market_data(req: FetchDataRequest) -> dict:
             exchange=req.exchange,
         )
         return result
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to fetch {req.symbol}: {exc}") from exc
+    except QuoteDataError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=400, detail="Market data fetch failed. Check the symbol, provider and interval.") from None
 
 
 # ─── /fix-script — Error Handler Agent ──────────────────────────────────────
@@ -492,7 +495,8 @@ async def fix_script_endpoint(req: FixScriptRequest) -> FixScriptResponse:
     """
     from core.agents.error_handler_agent import fix_script
 
-    result = fix_script(
+    result = await run_blocking(
+        fix_script,
         script=req.script,
         error=req.error,
         intent=req.intent,

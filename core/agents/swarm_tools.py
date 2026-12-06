@@ -18,7 +18,6 @@ Tool categories:
 from __future__ import annotations
 
 import re
-import time
 from typing import Any, Dict, List, Optional
 
 
@@ -32,6 +31,7 @@ from functools import wraps
 # Serialize all web searches through a single lock + min interval.
 _search_lock = threading.Lock()
 _last_search_time = 0.0
+_search_workers = threading.BoundedSemaphore(2)
 _MIN_SEARCH_INTERVAL = 0.5  # seconds between requests
 
 
@@ -42,11 +42,20 @@ def _with_timeout(timeout_seconds: float):
         def wrapper(*args, **kwargs):
             result: List[Any] = [None]
             exc: List[Any] = [None]
+            if not _search_workers.acquire(blocking=False):
+                return None
+
+            from contextvars import copy_context
+            context = copy_context()
+
             def target():
                 try:
-                    result[0] = func(*args, **kwargs)
+                    result[0] = context.run(func, *args, **kwargs)
                 except Exception as e:
                     exc[0] = e
+                finally:
+                    _search_workers.release()
+
             t = threading.Thread(target=target, daemon=True)
             t.start()
             t.join(timeout_seconds)
@@ -67,6 +76,10 @@ def web_search(query: str, max_results: int = 5) -> List[Dict[str, str]]:
     exponential backoff. Rate-limited globally to avoid IP blocks.
     Returns empty list on total failure (never hangs the pipeline).
     """
+    from core.agents.request_budget import request_budget
+    budget = request_budget.get()
+    query = query[:1000]
+    max_results = max(1, min(int(max_results), 10))
     global _last_search_time
 
     # Global rate limit
@@ -78,6 +91,8 @@ def web_search(query: str, max_results: int = 5) -> List[Dict[str, str]]:
 
     backends = ["auto", "html", "lite"]
     for attempt, backend in enumerate(backends):
+        if budget and budget.remaining() < 1:
+            break
         try:
             @_with_timeout(10.0)  # 10s hard timeout per attempt
             def _do_search():
@@ -86,14 +101,15 @@ def web_search(query: str, max_results: int = 5) -> List[Dict[str, str]]:
                 except ImportError:
                     from duckduckgo_search import DDGS  # Old name fallback
                 results = []
-                with DDGS() as ddgs:
+                timeout = 5 if budget is None else max(1, min(5, int(budget.reserve_network_attempt())))
+                with DDGS(timeout=timeout) as ddgs:
                     for r in ddgs.text(query, max_results=max_results, backend=backend):
                         results.append({
                             "title": r.get("title", ""),
                             "url": r.get("href", ""),
                             "snippet": r.get("body", ""),
                         })
-                        if len(results) >= max_results:
+                        if len(results) >= max_results or (budget and budget.remaining() <= 0):
                             break
                 return results
 
@@ -103,6 +119,8 @@ def web_search(query: str, max_results: int = 5) -> List[Dict[str, str]]:
         except Exception as e:
             # Exponential backoff: 1s, 2s, 4s
             wait = 2 ** attempt
+            if budget and budget.remaining() < wait:
+                break
             _time.sleep(wait)
             if attempt == len(backends) - 1:
                 # Last attempt failed — log and return empty
@@ -131,51 +149,25 @@ def fetch_url(url: str, max_chars: int = 5000) -> str:
     Fetch a URL and extract readable text content. Strips HTML tags,
     scripts, and styles. Returns plain text truncated to max_chars.
     """
+    from bs4 import BeautifulSoup
+    from core.agents.research_http import HTML_LIMIT, download_research
+
     try:
-        import requests
-        from bs4 import BeautifulSoup
-
-        resp = requests.get(url, timeout=10, headers={
-            "User-Agent": "Mozilla/5.0 (compatible; VibeTrade/1.0)"
-        })
-        resp.raise_for_status()
-
-        soup = BeautifulSoup(resp.text, "html.parser")
-        # Remove scripts, styles, and nav elements
+        body = download_research(url, max_bytes=HTML_LIMIT, media_types={"text/html", "text/plain", "application/xhtml+xml"})
+        soup = BeautifulSoup(body, "html.parser")
         for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
             tag.decompose()
+        text = re.sub(r"\n{3,}", "\n\n", soup.get_text(separator="\n", strip=True))
+        return text[:max(0, min(int(max_chars), 10_000))]
+    except Exception as exc:
+        from core.agents.research_http import ResearchFetchError
+        detail = str(exc) if isinstance(exc, ResearchFetchError) else "destination unavailable"
+        return f"Failed to fetch research page: {detail}"
 
-        text = soup.get_text(separator="\n", strip=True)
-        # Collapse multiple blank lines
-        text = re.sub(r"\n{3,}", "\n\n", text)
-        return text[:max_chars]
-    except Exception as e:
-        return f"Failed to fetch {url}: {e}"
-
-
-# ─── PDF Parsing ─────────────────────────────────────────────────────────
 
 def fetch_pdf(url: str, max_chars: int = 5000) -> str:
-    """Download a PDF from a URL and extract its text content."""
-    try:
-        import requests
-        import io
-        from PyPDF2 import PdfReader
-
-        resp = requests.get(url, timeout=15, headers={
-            "User-Agent": "Mozilla/5.0 (compatible; VibeTrade/1.0)"
-        })
-        resp.raise_for_status()
-
-        reader = PdfReader(io.BytesIO(resp.content))
-        text_parts = []
-        for page in reader.pages[:20]:  # Cap at 20 pages
-            text_parts.append(page.extract_text() or "")
-
-        text = "\n".join(text_parts)
-        return text[:max_chars]
-    except Exception as e:
-        return f"Failed to parse PDF {url}: {e}"
+    """Require a text source until untrusted PDF parsing has isolation."""
+    return "PDF extraction is disabled. Provide a public HTTPS HTML or text source instead."
 
 
 # ─── Technical Indicators ────────────────────────────────────────────────

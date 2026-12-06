@@ -1,0 +1,7 @@
+{
+  "description": "Synthetic arithmetic checks. Three full UTC days turn 100 into 110, stay flat, then fall to 99. Chain growth 0.99 has a negative daily geometric mean. Distinct XAUUSD sleeves submit one lot each at a shared 10 cash floor. Each one-lot entry requires five initial margin plus one immediate spread loss. Only the first may fill.",
+  "equity": [110, 110, 99],
+  "daily": ["0.1", "0", "-0.1"],
+  "aggregate": "-0.01",
+  "shared_margin": {"entry_requests": 2, "entry_fills": 1, "shared_margin_rejections": 1}
+}

@@ -23,6 +23,8 @@ from __future__ import annotations
 
 from typing import Any, Awaitable, Callable, Dict, List
 
+from core.data.quote_import import QuoteDataError
+from core.agents.request_budget import run_blocking
 from core.agents.pattern_agent import PatternAgent
 from core.agents.strategy_agent import StrategyAgent
 from core.data.fetcher import fetch as fetch_market_data, parse_query
@@ -79,7 +81,7 @@ async def _pattern_processor_legacy(
 ) -> SkillResponse:
     """Original single-call path — kept for indicator/pine_convert and
     explicit opt-out via `context.pattern_use_qa_team = False`."""
-    result = _pattern.generate(message)
+    result = await run_blocking(_pattern.generate, message)
 
     script = result.get("script")
     script_type = result.get("script_type", script_type)
@@ -296,7 +298,8 @@ async def _pattern_processor_with_team(
     # reads as the final finished artefact, not a QA dump.
     try:
         from core.agents.llm_client import chat_completion
-        explanation = chat_completion(
+        explanation = (await run_blocking(
+            chat_completion,
             system_prompt=(
                 "You are a trading analyst. Explain the following JavaScript "
                 "pattern-detection script in 2-3 sentences. What does it "
@@ -305,7 +308,7 @@ async def _pattern_processor_with_team(
             user_message=script,
             temperature=0.3,
             max_tokens=300,
-        ).strip()
+        )).strip()
     except Exception:  # noqa: BLE001
         explanation = "Pattern detection script generated and QA'd."
 
@@ -718,7 +721,7 @@ async def _data_fetcher_processor(
     Uses the regex-based query parser in `core.data.fetcher` to extract the
     symbol / interval / limit from the user's natural-language request.
     """
-    parsed = parse_query(message)
+    parsed = await run_blocking(parse_query, message)
     symbol = parsed.get("symbol")
     if not symbol:
         return SkillResponse(
@@ -734,19 +737,17 @@ async def _data_fetcher_processor(
     source = parsed.get("source", "auto")
 
     try:
-        result = fetch_market_data(
+        result = await run_blocking(
+            fetch_market_data,
             symbol=symbol,
             source=source,
             interval=interval,
             limit=limit,
         )
-    except Exception as exc:  # noqa: BLE001
-        return SkillResponse(
-            reply=f"Failed to fetch {symbol}: {exc}",
-            tool_calls=[
-                {"tool": "notify.toast", "value": {"level": "error", "message": f"Fetch failed: {exc}"}},
-            ],
-        )
+    except (QuoteDataError, ValueError) as exc:
+        return SkillResponse(reply=f"Failed to fetch {symbol}: {exc}", tool_calls=[])
+    except Exception:
+        return SkillResponse(reply=f"Failed to fetch {symbol}. Check the data provider and try again.", tool_calls=[])
 
     # Persist the fetched bars into the backend's in-memory store
     # IMMEDIATELY, using a backend-generated dataset_id that's embedded
@@ -764,32 +765,37 @@ async def _data_fetcher_processor(
     from services.api.store import store
 
     dataset_id = str(_uuid.uuid4())
+    result_with_id = result
     try:
         df = _pd.DataFrame(result["bars"])
+        if result["metadata"].get("quoteData"):
+            df["time"] = _pd.to_datetime(df["time"], unit="s", utc=True)
         store.save_dataset(dataset_id, df, {
             "symbol": result.get("symbol"),
             "source": result.get("source"),
             "interval": result.get("interval"),
             **(result.get("metadata") or {}),
         })
-    except Exception as exc:  # noqa: BLE001
-        # Non-fatal — frontend will still try to sync via the legacy
-        # path; log so we can debug if it recurs.
-        print(f"[data_fetcher] warning: failed to save bars to backend store: {exc}", flush=True)
-
-    # Echo the id back in the result so the frontend's data.dataset.add
-    # executor can use it instead of generating its own.
-    result_with_id = {**result, "dataset_id": dataset_id}
+        result_with_id = {**result, "dataset_id": dataset_id}
+    except Exception:
+        # Without a saved ID, the caller can attempt its normal dataset sync.
+        print("[data_fetcher] warning: failed to save bars to backend store", flush=True)
 
     rows = result["metadata"]["rows"]
     src = result["source"]
     iv = result["interval"]
+    quotes = result["metadata"].get("quoteData")
+    quote_note = (
+        f" Chart uses venue-specific bid prices from {quotes['venue']}. "
+        "These do not represent Trading212 execution prices. " + " ".join(quotes["warnings"])
+        if quotes else ""
+    )
 
     return SkillResponse(
         reply=(
             f"Loaded **{rows}** bars of **{result['symbol']}** ({iv}) from `{src}`. "
             f"The chart has switched to the new dataset — you can now run pattern "
-            f"detection or strategy backtests on it."
+            f"detection or strategy backtests on it." + quote_note
         ),
         data={"dataset": result_with_id},
         tool_calls=[

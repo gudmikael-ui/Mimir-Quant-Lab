@@ -13,6 +13,16 @@ export function TimeframeSelector() {
   const ds = datasets.find((d) => d.id === activeDataset);
   if (!ds || !activeDataset) return null;
 
+  if (ds.metadata.quoteData) {
+    const quotes = ds.metadata.quoteData;
+    return (
+      <div className="shrink-0 overflow-x-auto whitespace-nowrap px-2 py-1 text-[10px] text-[var(--text-secondary)]">
+        {quotes.timeframe} · {quotes.session} · {quotes.source} / {quotes.venue} bid
+        {quotes.warnings.length > 0 && ` · ${quotes.warnings.length} data warning(s) in Datasets`}
+      </div>
+    );
+  }
+
   const nativeLabel = ds.metadata.nativeTimeframe || "?";
   const rawData = datasetRawData[activeDataset];
   const nativeSec = rawData ? detectTimeframe(rawData).seconds : 0;

@@ -1,0 +1,117 @@
+name: Development checks
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.13.9
+      - run: uv sync --locked --extra dev --python 3.12
+      - run: uv run --locked --extra dev python -m pytest -q
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: npm run build
+      - name: Build and check release-style static export
+        env:
+          EXPORT: "1"
+        run: |
+          ./node_modules/.bin/next build
+          test -s out/index.html
+
+      - name: Verify long replay ledger and retained heap
+        run: node --expose-gc --import tsx tests/replayProfile.ts
+
+  webkit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps webkit
+      - run: npm run test:browser
+        env:
+          MIMIR_TEST_BROWSER: webkit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.13.9
+      - run: uv sync --locked --extra dev --python 3.12
+        working-directory: .
+      - name: Build static export for WebKit staging
+        run: ./node_modules/.bin/next build
+        env:
+          EXPORT: "1"
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Smoke-test the local research demo
+        working-directory: .
+        run: .venv/bin/python scripts/lab.py --check
+      - name: Exercise the app over loopback TLS in WebKit
+        env:
+          MIMIR_TEST_BROWSER: webkit
+          MIMIR_STAGING_URL: https://127.0.0.1:18787
+          MIMIR_STAGING_EXPECT_QUOTES: "1"
+        run: |
+          stage=$(mktemp -d)
+          export MIMIR_STAGING_TOKEN
+          MIMIR_STAGING_TOKEN=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
+          export MIMIR_API_TOKEN="$MIMIR_STAGING_TOKEN"
+          export VIBE_TRADE_CONFIG_DIR="$stage/config"
+          export VIBE_TRADE_FRONTEND_DIR="$PWD/out"
+          export MIMIR_MARKET_DATA_DIR="$stage/market-data"
+          (
+            cd ../..
+            .venv/bin/python -m vibe_trade market-data import tests/fixtures/xauusd_synthetic.csv \
+              --source Fixture --venue "Synthetic lab" --source-ref offline-ci --precision 3 --synthetic
+            .venv/bin/python -m vibe_trade market-data import tests/fixtures/optimization_staging_synthetic.csv \
+              --source Fixture --venue "Synthetic optimization" --source-ref offline-ci --precision 3 --synthetic
+          )
+          openssl req -quiet -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
+            -keyout "$stage/key.pem" -out "$stage/cert.pem"
+          (
+            cd ../..
+            exec .venv/bin/python -m uvicorn services.api.main:app --host 127.0.0.1 --port 18787 \
+              --ssl-keyfile "$stage/key.pem" --ssl-certfile "$stage/cert.pem"
+          ) > "$stage/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do
+            if curl --cacert "$stage/cert.pem" -fsS "$MIMIR_STAGING_URL/health"; then break; fi
+            sleep 1
+          done
+          curl --cacert "$stage/cert.pem" -fsS "$MIMIR_STAGING_URL/health"
+          node --test tests/staging.browser.mjs

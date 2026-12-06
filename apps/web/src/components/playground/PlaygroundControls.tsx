@@ -9,10 +9,9 @@ export function PlaygroundControls() {
   const replay = useStore((s) => s.playgroundReplay);
   const setPlaying = useStore((s) => s.setReplayPlaying);
   const setSpeed = useStore((s) => s.setReplaySpeed);
+  const advanceBar = useStore((s) => s.advanceReplayBar);
   const setBarIndex = useStore((s) => s.setReplayBarIndex);
   const resetReplay = useStore((s) => s.resetReplay);
-  const resetWallet = useStore((s) => s.resetWallet);
-  const clearWalletEquityHistory = useStore((s) => s.clearWalletEquityHistory);
   const activeId = useStore((s) => s.activeDataset);
   const chartData = useStore((s) => (activeId ? s.datasetChartData[activeId] : null));
 
@@ -26,20 +25,10 @@ export function PlaygroundControls() {
         .replace("T", " ")
     : "—";
 
-  const handleStep = () => {
-    if (idx < total - 1) setBarIndex(idx + 1);
-  };
-
-  const handleRestart = () => {
-    resetReplay();
-    resetWallet();
-    clearWalletEquityHistory();
-  };
-
   if (total === 0) {
     return (
       <div
-        className="flex items-center gap-3 border-b px-3 py-1.5 text-[10px]"
+        className="flex flex-wrap items-center gap-2 border-b px-2 py-1.5 text-[10px] sm:gap-3 sm:px-3"
         style={{ borderColor: "var(--border)", background: "var(--surface)", color: "var(--text-muted)" }}
       >
         Load a dataset to begin replay.
@@ -76,7 +65,7 @@ export function PlaygroundControls() {
 
       {/* Step Forward */}
       <button
-        onClick={handleStep}
+        onClick={advanceBar}
         disabled={replay.isPlaying || idx >= total - 1}
         className="flex h-6 w-6 items-center justify-center rounded border transition-colors disabled:opacity-40"
         style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}
@@ -89,7 +78,7 @@ export function PlaygroundControls() {
 
       {/* Restart */}
       <button
-        onClick={handleRestart}
+        onClick={resetReplay}
         className="flex h-6 items-center rounded border px-2 text-[10px] font-semibold uppercase tracking-wide transition-colors"
         style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}
         title="Restart replay + reset wallet"
@@ -123,17 +112,18 @@ export function PlaygroundControls() {
       </div>
 
       {/* Scrubber */}
-      <div className="flex flex-1 items-center gap-2">
+      <div className="flex min-w-24 flex-1 items-center gap-2">
         <span className="text-[9px] font-mono" style={{ color: "var(--text-muted)" }}>
           {idx}/{total - 1}
         </span>
         <input
           type="range"
+          aria-label="Replay position"
           min={0}
           max={Math.max(0, total - 1)}
           value={idx}
           onChange={(e) => setBarIndex(Number(e.target.value))}
-          className="flex-1 h-1 cursor-pointer"
+          className="min-w-0 flex-1 h-1 cursor-pointer"
           style={{ accentColor: "var(--accent)" }}
         />
       </div>

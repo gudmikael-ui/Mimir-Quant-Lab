@@ -21,6 +21,7 @@
  * plan completes, the box auto-collapses to a summary chip.
  */
 
+import { assertJavaScript } from "@/lib/scriptSandbox";
 import { sendChat, type PlanStep, fixScript } from "@/lib/api";
 import { executePatternScript } from "@/lib/scriptExecutor";
 import { executeStrategy } from "@/lib/strategyExecutor";
@@ -49,6 +50,7 @@ export async function runPatternScriptWithAutoFix(
   fixedScript: string | null;
   fixExplanation: string | null;
 }> {
+  assertJavaScript(script);
   try {
     const matches = await executePatternScript(script, bars);
     return { matches, fixedScript: null, fixExplanation: null };
@@ -111,6 +113,7 @@ export async function runStrategyWithAutoFix(
   fixedScript: string | null;
   fixExplanation: string | null;
 }> {
+  assertJavaScript(script);
   try {
     const result = await executeStrategy(script, bars, config);
     return { result, fixedScript: null, fixExplanation: null };

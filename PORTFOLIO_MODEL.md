@@ -1,0 +1,19 @@
+# Portfolio research model
+
+The governance evaluation compares up to six strategies under a common account balance and broker profile. Balances can be 10, 50, 100, 500, 1,000 or a custom value. Broker specifications are fictional scenarios or explicit versioned profile objects. [Broker profile schema](BROKER_PROFILE_SCHEMA.md)
+
+## Comparability and execution
+
+Standalone comparison replays each strategy on its pinned development fold-test coordinates using the full selected balance. For a joint run, funded strategies must have the same immutable dataset identity and snapshot and identical replayed test windows. Each allocation names a strategy and sets a `capital_weight` and `risk_multiplier` in [0, 1]. Total capital weights are at most one; any residual is cash. A funded sleeve rounds capital down to the account minor unit. Fixed risk is multiplied by both its capital weight and risk multiplier. Fractional risk applies the multiplier to the strategy's equity fraction inside an isolated sleeve. An unfunded or zero-risk sleeve generates no instructions.
+
+**Canonical shared-account fills with isolated sleeve instructions.** Each sleeve generates its next-event submissions, reductions and cancellations using its isolated budget and causal prior quotes. Namespace orders by strategy and replay them chronologically against one actual `ExecutionLedger`. The canonical account checks initial reservations, lot and fee requirements, spread, slippage, aggregate exposure, financing and liquidation. The lowest declared sleeve exposure cap applies to joint gross exposure. Quote-event ties submit cancellations first, then reductions, then new entries, with strategy ID as the stable tie-break. Open orders, protections and adverse moves can therefore compete for the same capital and fill capacity.
+
+This is a scheduled-intent model. Sleeve strategy equity and later signal decisions do not react to earlier joint margin rejections, fills, or routing decisions as they would in a fully coupled controller. A sleeve may, for example, emit a reduction for an entry that the joint ledger blocked. The canonical reduce-only check prevents a reverse trade. Fold balances reset independently; positions open at fold end are marked. Drawdown and feasibility use the shared account. A joint run with no entries or insufficient funded fills fails the execution gate.
+
+Pairwise Pearson correlation uses only matching full UTC daily return labels with valid equity. Require at least three observations and nonzero variance. Unmatched days remain excluded. The output distinguishes cross-snapshot comparisons, counts quote events with simultaneous sleeves and opposing directions, and reports peak gross and absolute net notional, peak concurrent sleeves, margin rejection counts and fees. Long/short offsets reduce absolute net exposure while gross margin remains shared. All sleeves trade one XAUUSD instrument. Correlation and overlap describe strategy behavior under this sample and provide no independent asset count increase.
+
+## No-trade and future routing
+
+The baseline includes cash as a no-trade option. An optional `mimir-regime-routing/1` policy maps the six causal regime keys to one funded strategy or `no-trade`. Missing and warm-up classifications default to cash. Entry routing uses only the classification known at the decision quote. Reductions and existing protection retain canonical handling. The caller declares a freeze timestamp before all joint test windows. The timestamp is an operator assertion. The static allocation and frozen-policy diagnostic run separately on the same OOS spans. Phase 4B records no accepted switching policies and does not promote a joint portfolio. Independent prospective policy evaluation, formal freeze evidence and matched joint probabilistic risk are additional gates before paper use.
+
+[Risk governance](RISK_GOVERNANCE.md) · [Strategy scoring](STRATEGY_SCORING_MODEL.md)

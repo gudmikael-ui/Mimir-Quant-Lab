@@ -1,3 +1,35 @@
+# Mimir Quant Lab
+
+This fork is an XAUUSD research and paper-simulation workspace. There is no live broker integration.
+
+## Start the local research demo
+
+Use Python 3.12, uv, and Node.js 24. From this checkout:
+
+```sh
+uv sync --locked --python 3.12
+npm --prefix apps/web ci
+NEXT_PUBLIC_API_URL= npm --prefix apps/web run export
+uv run --no-sync python scripts/lab.py
+```
+
+Open the loopback URL printed in the terminal, select **Unlock API**, and paste the
+temporary lab token printed there. Open **Research**, select **Synthetic Mimir
+demo** and try **long-5-bar-benchmark** with the fictional micro profile and $1,000.
+Export the result as JSON before closing the lab if you want to keep it. The
+demo needs no paid API key or broker account; the dependency installation uses
+the network. When it closes it removes its temporary data, not an existing
+user data directory. Use `--check` to verify startup and a deterministic replay
+without leaving the server running. Do not expose this development launcher on
+a public host.
+
+The fixture validates workflow and accounting, not returns on real XAUUSD or
+Trading212 execution conditions. Mobile access over the internet requires
+separate private HTTPS hosting. See [validation](PHASE_4B_REPORT.md) and the
+[open gates](ROADMAP.md) before interpreting research results or deploying.
+
+---
+
 <div align="center">
 
 # ⚡ Vibe Trade
@@ -50,7 +82,7 @@ Skills are pure `SKILL.md` files — drop a folder, declare the tools you need, 
 <td width="33%" valign="top">
 
 ### 📊 Data Fetcher
-Pull OHLC data from **yfinance** (stocks, ETFs, indices, forex, commodities) or **ccxt** (100+ crypto exchanges) — no API key needed. LLM-resolved symbols ("gold", "dogecoin", "xauusd") auto-route to the right provider.
+Pull OHLC data from **yfinance** (stocks, ETFs, indices, forex, commodities) or **ccxt** (100+ crypto exchanges) — no API key needed. XAUUSD uses the offline bid/ask library. Request `GC=F` explicitly for the separate futures feed.
 
 </td>
 </tr>
@@ -141,6 +173,16 @@ Or for a static-export dev flow:
 cd apps/web && npm run export   # produces apps/web/out/
 vibe-trade serve                 # picks up apps/web/out automatically
 ```
+
+### Private web API
+
+Set a random token of at least 32 characters in `MIMIR_API_TOKEN` on the API server. Generate one locally with `python -c 'import secrets; print(secrets.token_urlsafe(32))'`. Keep it out of source control and client build variables. Restart the server and use **Unlock API** in the top bar. Reloading the browser clears the in-memory token. Use loopback HTTP for local development and HTTPS for remote access.
+
+For a separate Next.js development origin, set `MIMIR_ALLOWED_ORIGINS=http://localhost:3000` on the API server and point `NEXT_PUBLIC_API_URL` at that server. The combined static export uses same-origin requests. The private API denies access until a token is configured. `GET /health` remains available to readiness probes.
+
+### Historical XAUUSD
+
+Import files you are permitted to use with `vibe-trade market-data import`. Unlock the private API and open **Add → Dataset** to choose a feed, timeframe, and session. Chart prices are the venue bid series. Exact bid and ask OHLC values are available from the CLI or the private API. For formats, provenance and provider restrictions, see [DATA_SOURCES.md](DATA_SOURCES.md).
 
 ## 🏁 Quick Start
 
@@ -566,7 +608,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for coding standards and PR guidelines.
 <details>
 <summary><b>"Failed to fetch" in the browser</b></summary>
 
-The backend isn't running. Check the `vibe-trade serve` output for errors, or run `curl http://localhost:8787/skills` to verify the API is up.
+The backend isn't running. Check the `vibe-trade serve` output for errors, or run `curl http://localhost:8787/health` to verify the API is up. Use **Unlock API** in the UI before accessing skills.
 </details>
 
 <details>

@@ -2,6 +2,8 @@ import type {
   OHLCBar,
   PatternMatch,
   BacktestResult,
+  QuoteFeed,
+  QuoteSelection,
 } from '@/types';
 
 // In dev mode (npm run dev), NEXT_PUBLIC_API_URL points to the separate
@@ -9,17 +11,40 @@ import type {
 // static-export mode (vibe-trade serve), the frontend and API are served
 // from the SAME origin, so we use '' (relative URLs like /skills, /chat).
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
+let accessToken = "";
+
+export async function unlockPrivateApi(token: string): Promise<void> {
+  await request("/api/session", { headers: { Authorization: `Bearer ${token}` } });
+  accessToken = token;
+}
+
+export function hasPrivateApiAccess(): boolean {
+  return Boolean(accessToken);
+}
+
+export function lockPrivateApi(): void {
+  accessToken = "";
+}
 
 async function request<T>(
   endpoint: string,
   options?: RequestInit
 ): Promise<T> {
+  const headers = new Headers(options?.headers);
+  if (options?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  if (accessToken && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${accessToken}`);
+  if (headers.has("Authorization") && typeof window !== "undefined") {
+    const url = new URL(`${BASE_URL}${endpoint}`, window.location.href);
+    if (url.protocol !== "https:" && !(url.protocol === "http:"
+        && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
+      throw new Error("Use HTTPS to unlock a remote API. Local development may use loopback HTTP.");
+    }
+  }
   const res = await fetch(`${BASE_URL}${endpoint}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-    },
     ...options,
+    headers,
+    credentials: "omit",
+    redirect: "error",
   });
 
   if (!res.ok) {
@@ -44,6 +69,10 @@ async function request<T>(
     } catch {
       // not JSON — keep raw text
     }
+    if (res.status === 401) {
+      lockPrivateApi();
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("mimir-api-locked"));
+    }
     const err = new Error(`API error ${res.status}: ${friendly}`);
     if (events) (err as Error & { events?: unknown[] }).events = events;
     (err as Error & { status?: number }).status = res.status;
@@ -57,7 +86,7 @@ async function request<T>(
 export async function syncDatasetToBackend(
   datasetId: string,
   rawData: OHLCBar[],
-  metadata: { rows: number; startDate: string; endDate: string; filename: string }
+  metadata: { rows: number; startDate: string; endDate: string; filename: string; quoteData?: QuoteSelection }
 ): Promise<void> {
   await request('/sync-dataset', {
     method: 'POST',
@@ -162,6 +191,21 @@ export async function getPlan(
 
 // ─── Market data fetching ─────────────────────────────────────────────────
 
+export function listQuoteFeeds(): Promise<QuoteFeed[]> {
+  return request("/market-data/datasets");
+}
+
+export function loadQuoteBars(id: string, timeframe: string, session: string): Promise<{
+  dataset: QuoteFeed;
+  timeframe: string;
+  session: string;
+  bars: OHLCBar[];
+  warnings: string[];
+}> {
+  const query = new URLSearchParams({ timeframe, session });
+  return request(`/market-data/datasets/${encodeURIComponent(id)}/bars?${query}`);
+}
+
 export interface FetchedDataset {
   symbol: string;
   source: string;       // e.g. "yfinance" or "ccxt:binance"
@@ -173,12 +217,13 @@ export interface FetchedDataset {
     endDate: string;
     symbol: string;
     nativeTimeframe: string;
+    quoteData?: QuoteSelection;
   };
 }
 
 export interface FetchMarketDataParams {
   symbol: string;
-  source?: 'auto' | 'yfinance' | 'ccxt';
+  source?: 'auto' | 'offline' | 'yfinance' | 'ccxt';
   interval?: string;     // 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w, 1mo
   limit?: number;        // approximate bar count (max 5000)
   exchange?: string;     // ccxt exchange (binance, coinbase, kraken, okx, ...)
@@ -408,4 +453,193 @@ export async function analyze(
     method: 'POST',
     body: JSON.stringify({ dataset_id: datasetId, analyses }),
   });
+}
+
+export interface ResearchResult {
+  result_sha256: string;
+  manifest: { profile: { name: string; account_currency: string }; strategy: { name: string } };
+  data: { source: string; venue: string; synthetic: boolean; missing_minute_buckets: number };
+  metrics: Record<string, string | number | null>;
+  equity: { ts_us: number; equity: string; drawdown: string }[];
+  trades: { position_id: string; side: string; status: string; opened_at_us: number;
+    net_booked_pnl: string; r_multiple: string | null }[];
+  ledger: unknown[];
+  skips: { reason: string }[];
+}
+
+export function listResearchPresets(): Promise<{
+  strategies: { name: string }[];
+  profiles: string[];
+}> {
+  return request("/research/presets");
+}
+
+export function runCanonicalResearch(input: object): Promise<ResearchResult> {
+  return request("/research/run", { method: "POST", body: JSON.stringify(input) });
+}
+
+export interface OptimizationState {
+  experiment_id: string;
+  status: "running" | "paused" | "complete";
+  completed_jobs: number;
+  selection_jobs: number;
+  result_sha256?: string;
+  manifest: {
+    data: { synthetic: boolean; venue: string };
+    budget: { max_evaluations: number; max_quote_visits: number };
+    spec: { dimensions: { path: string }[]; research: { strategy: { name: string }; snapshot_sha256: string } };
+    candidates: { key?: string; coordinates: number[]; parameters: Record<string, string>; rejected?: string; strategy?: object }[];
+    holdout: [number, number];
+  };
+  result?: {
+    attempted_configurations: number;
+    selection_bias: string;
+    selection: {
+      finalist: string | null;
+      isolated_optimum: boolean | null;
+      comparison: {
+        key: string; parameters: Record<string, string>; score: string; stability: string; eligible: boolean;
+      }[];
+    };
+    out_of_sample: {
+      finalist_last_test_passed: boolean | null;
+      rejections: string[];
+      pass_fraction: string;
+      folds: { fold: number; train_expectancy: string | null; validation_expectancy: string | null;
+        test_expectancy: string | null; rejections: string[] }[];
+    };
+    history: { task: { fold: number; phase: string }; result: { error?: string;
+      metrics?: { expectancy: string | null; closed_trades: number; max_drawdown_fraction: string };
+      regimes?: Record<string, { closed_trades: number; net_booked_pnl: string }> } }[];
+  };
+  holdout?: { rejections: string[]; result: { error?: string; metrics?: Record<string, string | number | null> } };
+}
+
+export function startOptimization(plan: object): Promise<OptimizationState> {
+  return request("/optimization/start", { method: "POST", body: JSON.stringify(plan) });
+}
+
+export function optimizationAction(action: "step" | "pause" | "holdout", id: string): Promise<OptimizationState> {
+  return request(`/optimization/${action}`, { method: "POST", body: JSON.stringify({ experiment_id: id }) });
+}
+
+export function getOptimization(id: string): Promise<OptimizationState> {
+  return request(`/optimization/${encodeURIComponent(id)}`);
+}
+
+export function listOptimizations(): Promise<Pick<OptimizationState, "experiment_id" | "status">[]> {
+  return request("/optimization/history");
+}
+
+export interface RiskProbability {
+  probability: number;
+  wilson_interval: [number, number];
+}
+
+interface RiskDistribution {
+  mean: number;
+  quantiles: number[];
+  min: number;
+  max: number;
+}
+
+interface RiskHistogram {
+  edges: number[];
+  counts: number[];
+}
+
+export interface RiskScenario {
+  name: string;
+  account_currency: string;
+  feasibility: string;
+  terminal_equity: RiskDistribution;
+  maximum_drawdown: RiskDistribution;
+  terminal_histogram: RiskHistogram;
+  drawdown_histogram: RiskHistogram;
+  depletion: RiskProbability;
+  liquidation: RiskProbability;
+  target: RiskProbability | null;
+  infeasible: RiskProbability;
+  no_execution: RiskProbability;
+  exceeds_drawdown: (RiskProbability & { threshold: number })[];
+  loss_tail: { value_at_risk: number; expected_shortfall: number };
+  losing_streak: RiskDistribution;
+  time_underwater: RiskDistribution;
+  completed_recovery_duration: RiskDistribution | null;
+  fan: { opportunities: number[]; percentiles: number[]; series: number[][] };
+}
+
+export interface MonteCarloState {
+  simulation_id: string;
+  status: "running" | "paused" | "complete" | "failed";
+  completed_paths: number;
+  error?: string;
+  manifest: { spec: { paths: number; method: string }; source: { synthetic: boolean; kind: string; development_rejections?: string[] }; sample_size: number };
+  result?: { confidence: string; scenarios: RiskScenario[]; uncertainty: string; limitations: string[] };
+  result_sha256?: string;
+}
+
+export function startMonteCarlo(plan: object): Promise<MonteCarloState> {
+  return request("/monte-carlo/start", { method: "POST", body: JSON.stringify(plan) });
+}
+
+export function monteCarloAction(action: "step" | "pause", id: string): Promise<MonteCarloState> {
+  return request(`/monte-carlo/${action}`, { method: "POST", body: JSON.stringify({ simulation_id: id }) });
+}
+
+export function getMonteCarlo(id: string): Promise<MonteCarloState> {
+  return request(`/monte-carlo/${encodeURIComponent(id)}`);
+}
+
+export function listMonteCarlo(): Promise<Pick<MonteCarloState, "simulation_id" | "status">[]> {
+  return request("/monte-carlo/history");
+}
+
+export interface RegisteredStrategy {
+  strategy_id: string;
+  strategy: { name: string };
+  parents: string[];
+  history: { event_id: string; previous: string | null; state: string; reason: string; evidence: string | null }[];
+}
+
+export interface GovernanceResult {
+  evaluation_id: string;
+  eligible_pareto_front: string[];
+  ranking: {
+    strategy_id: string; name: string; eligible: boolean; synthetic: boolean;
+    scores: { score: string; components: Record<string, { normalized: string | null; weight_percent: number; contribution: string }> };
+    metrics: { geo: string | null; drawdown: string | null; feasibility: string | null };
+    gates: { gate: string; observed: string | number | boolean | null; threshold: string | number | boolean; comparison: string; passed: boolean }[];
+    returns: { annual: Record<string, { net_return: string | null; observed_days: number }> };
+    regimes: Record<string, { closed_trades: number; net_booked_pnl: string }>;
+    development_rejections: string[];
+  }[];
+  portfolio: {
+    correlations: { left: string; right: string; observations: number; pearson: string | null; same_snapshot: boolean }[];
+    single_strategy: { strategy_id: string; net_pnl: string }[];
+    rejection?: string;
+    static?: { feasible_in_replay: boolean; execution_feasibility: string | null; rejections: string[];
+      folds: { entry_fills: number; shared_margin_rejections: number; peak_gross: string; overlap_quotes: number }[] };
+    routing_diagnostic?: { rejections: string[] };
+  };
+}
+
+export function listRegisteredStrategies(): Promise<RegisteredStrategy[]> {
+  return request("/governance/strategies");
+}
+
+export function governanceEdit(action: "register" | "transition", body: object): Promise<RegisteredStrategy> {
+  return request(`/governance/${action}`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function evaluateGovernance(body: object): Promise<GovernanceResult> {
+  return request("/governance/evaluate", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function listGovernanceEvaluations(): Promise<string[]> {
+  return request("/governance/evaluations");
+}
+
+export function getGovernanceEvaluation(id: string): Promise<GovernanceResult> {
+  return request(`/governance/evaluations/${encodeURIComponent(id)}`);
 }

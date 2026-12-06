@@ -22,83 +22,120 @@ export interface EngineUpdate {
 interface CloseCtx {
   reason: ExitReason;
   price: number;
-  barIdx: number;
-  barTime: number;
+}
+
+function openingCost(order: PerpOrder): number {
+  return computeRequiredMargin(order.size, order.leverage) + computeFees(order.size);
+}
+
+/** Balance includes open collateral. Pending entry orders reserve margin and entry fees. */
+export function freeMargin(state: EngineState): number {
+  const openMargin = state.positions.reduce((sum, position) => sum + position.margin, 0);
+  const pendingMargin = state.orders.reduce((sum, order) =>
+    order.status === "pending" && !order.reduceOnly ? sum + openingCost(order) : sum, 0);
+  return Math.max(0, state.balance - openMargin - pendingMargin);
+}
+
+export function canQueueOrder(state: EngineState, order: PerpOrder): boolean {
+  if (order.status !== "pending" || !isValidOrder(order)) return false;
+  if (order.reduceOnly) {
+    return state.positions.some((position) => position.side !== order.side);
+  }
+  return freeMargin(state) >= openingCost(order);
+}
+
+function isValidOrder(order: PerpOrder): boolean {
+  return Number.isFinite(order.size) && order.size > 0
+    && Number.isFinite(order.leverage) && order.leverage >= 1 && order.leverage <= 20
+    && (order.type === "market" || isPositivePrice(order.limitPrice))
+    && (order.takeProfit == null || isPositivePrice(order.takeProfit))
+    && (order.stopLoss == null || isPositivePrice(order.stopLoss));
+}
+
+function isPositivePrice(price: number | undefined): price is number {
+  return typeof price === "number" && Number.isFinite(price) && price > 0;
 }
 
 /**
- * Process one bar — runs matching for all orders/positions.
- * Mutations are returned as a new snapshot (pure function).
+ * Match market orders before touched limits. Within each group, use queue order.
+ * Open collateral stays in balance and is deducted when testing buying power.
  */
-export function processBar(
-  state: EngineState,
-  bar: OHLCBar,
-  barIdx: number
-): EngineUpdate {
+export function processBar(state: EngineState, bar: OHLCBar, barIdx: number): EngineUpdate {
   let { balance } = state;
-  let positions = [...state.positions];
-  let orders = [...state.orders];
-  const closedTrades: PlaygroundTrade[] = [];
-  const barTime = typeof bar.time === "string" ? Number(bar.time) : bar.time;
-
-  // --- 1. Fill pending market orders at bar.open ---
-  for (let i = 0; i < orders.length; i++) {
-    const o = orders[i];
-    if (o.status !== "pending") continue;
-    if (o.type !== "market") continue;
-    const fill = openPositionFromOrder(o, bar.open, barIdx, barTime);
-    const marginNeeded = computeRequiredMargin(o.size, o.leverage);
-    const fee = computeFees(o.size);
-    if (balance < marginNeeded + fee) {
-      orders[i] = { ...o, status: "cancelled" };
-      continue;
-    }
-    balance -= fee;
-    positions.push(fill);
-    orders[i] = { ...o, status: "filled" };
+  const positions = [...state.positions];
+  let orders = state.orders;
+  function updateOrder(index: number, order: PerpOrder, status: PerpOrder["status"]) {
+    if (orders === state.orders) orders = [...orders];
+    orders[index] = { ...order, status };
   }
+  const closedTrades: PlaygroundTrade[] = [];
+  const barTime = Number(bar.time);
+  let openMargin = positions.reduce((sum, position) => sum + position.margin, 0);
 
-  // --- 2. Fill pending limit orders if price crossed ---
-  for (let i = 0; i < orders.length; i++) {
-    const o = orders[i];
-    if (o.status !== "pending") continue;
-    if (o.type !== "limit" || o.limitPrice == null) continue;
-    const limit = o.limitPrice;
-    if (bar.low <= limit && limit <= bar.high) {
-      const marginNeeded = computeRequiredMargin(o.size, o.leverage);
-      const fee = computeFees(o.size);
-      if (balance < marginNeeded + fee) {
-        orders[i] = { ...o, status: "cancelled" };
+  for (const type of ["market", "limit"] as const) {
+    for (const [index, order] of orders.entries()) {
+      if (order.status !== "pending" || order.type !== type) continue;
+      if (!isValidOrder(order)) {
+        updateOrder(index, order, "cancelled");
         continue;
       }
-      balance -= fee;
-      positions.push(openPositionFromOrder(o, limit, barIdx, barTime));
-      orders[i] = { ...o, status: "filled" };
+
+      const price = type === "market" ? bar.open : order.limitPrice;
+      if (!isPositivePrice(price)) continue;
+      if (type === "limit" && !(bar.low <= price && price <= bar.high)) continue;
+
+      if (order.reduceOnly) {
+        let remainingSize = order.size;
+        // Positions are appended in fill order. Reduce oldest opposing exposure first.
+        for (let i = 0; i < positions.length && remainingSize > 0;) {
+          const position = positions[i];
+          if (position.side === order.side) {
+            i++;
+            continue;
+          }
+          const size = Math.min(remainingSize, position.size);
+          const settlement = settlePosition(position, { reason: "manual", price }, barTime, size);
+          balance += settlement.balanceDelta;
+          openMargin -= position.margin - (settlement.remaining?.margin ?? 0);
+          closedTrades.push(settlement.trade);
+          remainingSize -= size;
+          if (settlement.remaining) {
+            positions[i] = settlement.remaining;
+            i++;
+          } else {
+            positions.splice(i, 1);
+          }
+        }
+        updateOrder(index, order, remainingSize < order.size ? "filled" : "cancelled");
+        continue;
+      }
+
+      if (balance - openMargin < openingCost(order)) {
+        updateOrder(index, order, "cancelled");
+        continue;
+      }
+      const position = openPositionFromOrder(order, price, barIdx, barTime);
+      balance -= computeFees(order.size);
+      openMargin += position.margin;
+      positions.push(position);
+      updateOrder(index, order, "filled");
     }
   }
 
-  // --- 3. Check TP/SL/Liquidation on each open position ---
   const remainingPositions: Position[] = [];
-  for (const pos of positions) {
-    const ctx = checkPositionTriggers(pos, bar);
-    if (ctx) {
-      const trade = closePosition(pos, ctx, barTime);
-      closedTrades.push(trade);
-      balance += pos.margin + trade.pnl; // return margin + realized PnL
-      balance -= trade.fees; // exit fee
-      continue;
+  for (const position of positions) {
+    const trigger = checkPositionTriggers(position, bar);
+    if (trigger) {
+      const settlement = settlePosition(position, trigger, barTime);
+      balance += settlement.balanceDelta;
+      closedTrades.push(settlement.trade);
+    } else {
+      const { pnl, pnlPct } = computeUnrealizedPnl(position.side, position.entryPrice, bar.close, position.size);
+      remainingPositions.push({ ...position, unrealizedPnl: pnl, unrealizedPnlPct: pnlPct });
     }
-    // Update unrealized PnL on remaining positions using bar.close
-    const { pnl, pnlPct } = computeUnrealizedPnl(pos.side, pos.entryPrice, bar.close, pos.size);
-    remainingPositions.push({ ...pos, unrealizedPnl: pnl, unrealizedPnlPct: pnlPct });
   }
 
-  return {
-    positions: remainingPositions,
-    orders,
-    balance,
-    closedTrades,
-  };
+  return { positions: remainingPositions, orders, balance, closedTrades };
 }
 
 function openPositionFromOrder(
@@ -130,70 +167,64 @@ function checkPositionTriggers(pos: Position, bar: OHLCBar): CloseCtx | null {
   const isLong = pos.side === "long";
   // Liquidation (check first — most critical)
   if (isLong && bar.low <= pos.liquidationPrice) {
-    return { reason: "liquidation", price: pos.liquidationPrice, barIdx: 0, barTime: 0 };
+    return { reason: "liquidation", price: pos.liquidationPrice };
   }
   if (!isLong && bar.high >= pos.liquidationPrice) {
-    return { reason: "liquidation", price: pos.liquidationPrice, barIdx: 0, barTime: 0 };
+    return { reason: "liquidation", price: pos.liquidationPrice };
   }
   // Stop loss (check before TP for worst-case realism)
   if (pos.stopLoss != null) {
     if (isLong && bar.low <= pos.stopLoss) {
-      return { reason: "sl", price: pos.stopLoss, barIdx: 0, barTime: 0 };
+      return { reason: "sl", price: pos.stopLoss };
     }
     if (!isLong && bar.high >= pos.stopLoss) {
-      return { reason: "sl", price: pos.stopLoss, barIdx: 0, barTime: 0 };
+      return { reason: "sl", price: pos.stopLoss };
     }
   }
   // Take profit
   if (pos.takeProfit != null) {
     if (isLong && bar.high >= pos.takeProfit) {
-      return { reason: "tp", price: pos.takeProfit, barIdx: 0, barTime: 0 };
+      return { reason: "tp", price: pos.takeProfit };
     }
     if (!isLong && bar.low <= pos.takeProfit) {
-      return { reason: "tp", price: pos.takeProfit, barIdx: 0, barTime: 0 };
+      return { reason: "tp", price: pos.takeProfit };
     }
   }
   return null;
 }
 
-export function closePosition(pos: Position, ctx: CloseCtx, barTime: number): PlaygroundTrade {
-  const { pnl, pnlPct } = computeUnrealizedPnl(pos.side, pos.entryPrice, ctx.price, pos.size);
-  const exitFee = computeFees(pos.size);
-  // Liquidation loses the full margin
-  const finalPnl = ctx.reason === "liquidation" ? -pos.margin : pnl;
-  return {
+function settlePosition(pos: Position, ctx: CloseCtx, barTime: number, size = pos.size) {
+  const { pnl } = computeUnrealizedPnl(pos.side, pos.entryPrice, ctx.price, size);
+  const exitFee = computeFees(size);
+  const margin = pos.margin * (size / pos.size);
+  const realizedPnl = ctx.reason === "liquidation" ? -margin : pnl;
+  const trade: PlaygroundTrade = {
     id: `trade-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     side: pos.side,
-    size: pos.size,
+    size,
     leverage: pos.leverage,
     entryPrice: pos.entryPrice,
     exitPrice: ctx.price,
     entryTime: pos.openedAtTime,
     exitTime: barTime,
-    pnl: finalPnl,
-    pnlPct,
-    fees: exitFee,
+    pnl: realizedPnl,
+    pnlPct: (realizedPnl / size) * 100,
+    fees: computeFees(size) + exitFee,
     exitReason: ctx.reason,
   };
+  const remainingSize = pos.size - size;
+  const remaining = remainingSize > 0 ? {
+    ...pos,
+    size: remainingSize,
+    margin: pos.margin - margin,
+    unrealizedPnl: pos.unrealizedPnl * (remainingSize / pos.size),
+  } : null;
+
+  // Entry fees already reduced balance. Closing releases the collateral claim.
+  return { trade, remaining, balanceDelta: realizedPnl - exitFee };
 }
 
-/** Close a position manually at given price (e.g., user clicks Close). */
-export function closePositionManual(
-  pos: Position,
-  currentPrice: number,
-  barTime: number
-): PlaygroundTrade {
-  return closePosition(
-    pos,
-    { reason: "manual", price: currentPrice, barIdx: 0, barTime },
-    barTime
-  );
-}
-
-/** Recompute unrealized PnL for all positions based on current price. */
-export function recomputeUnrealized(positions: Position[], currentPrice: number): Position[] {
-  return positions.map((p) => {
-    const { pnl, pnlPct } = computeUnrealizedPnl(p.side, p.entryPrice, currentPrice, p.size);
-    return { ...p, unrealizedPnl: pnl, unrealizedPnlPct: pnlPct };
-  });
+export function closePositionManual(pos: Position, price: number, barTime: number) {
+  if (!isPositivePrice(price) || !Number.isFinite(barTime)) return null;
+  return settlePosition(pos, { reason: "manual", price }, barTime);
 }

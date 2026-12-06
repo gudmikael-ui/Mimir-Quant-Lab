@@ -194,6 +194,7 @@ export function RightSidebar() {
               startDate: ds?.metadata?.startDate || "",
               endDate: ds?.metadata?.endDate || "",
               filename: ds?.name || "dataset",
+              quoteData: ds?.metadata.quoteData,
             });
             useStore.getState().markSynced(activeDataset);
           }
