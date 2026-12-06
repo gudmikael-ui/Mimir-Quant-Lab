@@ -1,3 +1,35 @@
+# Mimir Quant Lab
+
+This fork is an XAUUSD research and paper-simulation workspace. There is no live broker integration.
+
+## Start the local research demo
+
+Use Python 3.12, uv, and Node.js 24. From this checkout:
+
+```sh
+uv sync --locked --python 3.12
+npm --prefix apps/web ci
+NEXT_PUBLIC_API_URL= npm --prefix apps/web run export
+uv run --no-sync python scripts/lab.py
+```
+
+Open the loopback URL printed in the terminal, select **Unlock API**, and paste the
+temporary lab token printed there. Open **Research**, select **Synthetic Mimir
+demo** and try **long-5-bar-benchmark** with the fictional micro profile and $1,000.
+Export the result as JSON before closing the lab if you want to keep it. The
+demo needs no paid API key or broker account; the dependency installation uses
+the network. When it closes it removes its temporary data, not an existing
+user data directory. Use `--check` to verify startup and a deterministic replay
+without leaving the server running. Do not expose this development launcher on
+a public host.
+
+The fixture validates workflow and accounting, not returns on real XAUUSD or
+Trading212 execution conditions. Mobile access over the internet requires
+separate private HTTPS hosting. See [validation](PHASE_4B_REPORT.md) and the
+[open gates](ROADMAP.md) before interpreting research results or deploying.
+
+---
+
 <div align="center">
 
 # ⚡ Vibe Trade

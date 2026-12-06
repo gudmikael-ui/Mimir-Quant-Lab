@@ -76,6 +76,9 @@ jobs:
         env:
           EXPORT: "1"
           NEXT_TELEMETRY_DISABLED: "1"
+      - name: Smoke-test the local research demo
+        working-directory: .
+        run: .venv/bin/python scripts/lab.py --check
       - name: Exercise the app over loopback TLS in WebKit
         env:
           MIMIR_TEST_BROWSER: webkit
