@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hmac
 import os
 import re
 from pathlib import Path
@@ -11,6 +13,41 @@ ROOT = Path(__file__).resolve().parents[1]
 READ = frozenset({"/", "/health", "/api/session", "/api/status", "/skills",
                   "/market-data/datasets", "/research/presets", "/favicon.ico"})
 BARS = re.compile(r"/market-data/datasets/[a-f0-9]{24}/bars")
+
+
+class OwnerGate:
+    """Authenticate every route except the non-sensitive platform health check."""
+
+    def __init__(self, app, token):
+        self.app = app
+        self.basic = b"Basic " + base64.b64encode(b"owner:" + token.encode("ascii"))
+        self.bearer = b"Bearer " + token.encode("ascii")
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if scope["path"] == "/health" and scope["method"] in {"GET", "HEAD"}:
+            await self.app(scope, receive, send)
+            return
+        auth = [value for name, value in scope["headers"] if name == b"authorization"]
+        if len(auth) != 1 or not (hmac.compare_digest(auth[0], self.basic)
+                                 or hmac.compare_digest(auth[0], self.bearer)):
+            await send({"type": "http.response.start", "status": 401, "headers": [
+                (b"www-authenticate", b'Basic realm="Mimir synthetic lab", charset="UTF-8"'),
+                (b"cache-control", b"private, no-store"),
+            ]})
+            await send({"type": "http.response.body", "body": b"Owner access only."})
+            return
+
+        async def private_send(event):
+            if event["type"] == "http.response.start":
+                headers = [(key, value) for key, value in event.get("headers", [])
+                           if key.lower() != b"cache-control"]
+                event = {**event, "headers": [*headers, (b"cache-control", b"private, no-store")]}
+            await send(event)
+
+        await self.app(scope, receive, private_send)
 
 
 class ResearchOnly:
@@ -35,8 +72,14 @@ def main():
     import uvicorn
 
     token = os.environ.get("MIMIR_API_TOKEN", "")
-    if len(token) < 32 or not token.isascii() or not token.isprintable() or any(c.isspace() for c in token):
-        raise SystemExit("Set MIMIR_API_TOKEN to a random secret of at least 32 characters.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
+        raise SystemExit("Set MIMIR_API_TOKEN to a random URL-safe secret of 32–128 characters.")
+    gated = os.environ.get("MIMIR_OWNER_GATE") == "1"
+    if os.environ.get("RENDER"):
+        origin = os.environ.get("RENDER_EXTERNAL_URL", "")
+        if not gated or not re.fullmatch(r"https://[a-z0-9-]+\.onrender\.com", origin):
+            raise SystemExit("Render staging requires the owner gate and exact Render HTTPS origin.")
+        os.environ["MIMIR_ALLOWED_ORIGINS"] = origin
     web = ROOT / "apps/web/out"
     if not (web / "index.html").is_file():
         raise SystemExit("Static web build not found.")
@@ -52,7 +95,8 @@ def main():
         )
         from services.api.main import app
 
-        uvicorn.run(ResearchOnly(app), host=os.environ.get("MIMIR_BIND", "127.0.0.1"),
+        stage_app = ResearchOnly(app)
+        uvicorn.run(OwnerGate(stage_app, token) if gated else stage_app, host=os.environ.get("MIMIR_BIND", "127.0.0.1"),
                     port=int(os.environ.get("PORT", "8080")), proxy_headers=False)
 
 

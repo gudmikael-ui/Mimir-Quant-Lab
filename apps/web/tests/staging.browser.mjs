@@ -64,7 +64,9 @@ test("private mobile staging keeps key controls visible and the token in memory"
         const exported = page.waitForEvent("download");
         await research.getByRole("button", { name: "Export ledger and equity JSON" }).tap();
         assert.match((await exported).suggestedFilename(), /^mimir-research-[0-9a-f]{64}\.json$/);
+        const history = page.waitForResponse((response) => response.url().endsWith("/optimization/history"));
         await research.getByRole("button", { name: "Walk-forward optimization" }).tap();
+        assert.equal((await history).status(), 200);
         await research.getByLabel("XAUUSD snapshot").selectOption({ label: "Fixture / Synthetic optimization · Synthetic" });
         await research.getByLabel("Strategy hypothesis").selectOption("flat-benchmark");
         await research.getByLabel("Optimization plan (JSON)").fill(JSON.stringify({
@@ -92,7 +94,9 @@ test("private mobile staging keeps key controls visible and the token in memory"
         const optimizationExport = page.waitForEvent("download");
         await research.getByRole("button", { name: "Export experiment JSON" }).tap();
         assert.match((await optimizationExport).suggestedFilename(), /^mimir-optimization-[0-9a-f]{64}\.json$/);
+        const riskHistory = page.waitForResponse((response) => response.url().endsWith("/monte-carlo/history"));
         await research.getByRole("button", { name: "Monte Carlo risk" }).tap();
+        assert.equal((await riskHistory).status(), 200);
         await research.getByLabel("Simulation source").selectOption("demo");
         await research.getByLabel("Risk levels (comma separated)").fill("0.25, 1");
         await research.getByLabel("Paths", { exact: true }).fill("6000");

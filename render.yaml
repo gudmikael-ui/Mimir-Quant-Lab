@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: mimir-quant-synthetic
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: MIMIR_BIND
+        value: 0.0.0.0
+      - key: MIMIR_OWNER_GATE
+        value: "1"
+      - key: MIMIR_API_TOKEN
+        sync: false

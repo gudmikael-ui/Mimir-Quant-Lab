@@ -127,10 +127,11 @@ jobs:
           export MIMIR_API_TOKEN
           MIMIR_API_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
           docker run -d --name mimir-ci --read-only --tmpfs /tmp -p 127.0.0.1:8080:8080 \
-            -e MIMIR_API_TOKEN -e MIMIR_BIND=0.0.0.0 mimir-staging
+            -e MIMIR_API_TOKEN -e MIMIR_BIND=0.0.0.0 -e MIMIR_OWNER_GATE=1 \
+            -e RENDER=true -e RENDER_EXTERNAL_URL=https://mimir-test.onrender.com mimir-staging
           trap 'docker logs mimir-ci; docker rm -f mimir-ci' EXIT
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/health; then break; fi
             sleep 1
           done
-          python3 scripts/verify_staging.py --port 8080
+          python3 scripts/verify_staging.py --owner-gate --port 8080

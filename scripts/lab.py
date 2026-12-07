@@ -32,8 +32,8 @@ def request(port, route, token=None, payload=None):
         return response.read()
 
 
-def smoke(port, token, feed):
-    if not request(port, "/").lstrip().lower().startswith(b"<!doctype html>"):
+def smoke(port, token, feed, *, owner_gate=False):
+    if not request(port, "/", token if owner_gate else None).lstrip().lower().startswith(b"<!doctype html>"):
         raise RuntimeError("Static UI did not return HTML")
     try:
         request(port, "/market-data/datasets")
